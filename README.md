@@ -34,6 +34,20 @@ The matcher takes `LIMIT`, `MARKET`, `IOC`, `FOK`, and `CANCEL` commands. Priced
 
 The measurement command saves Google Benchmark JSON and latency CSV in `data/`. Open [the measurements notebook](notebooks/measurements.ipynb) with Jupyter and Matplotlib to plot the book comparison.
 
+## Run the parser fuzzer
+
+Use Linux Clang with its libFuzzer runtime or install LLVM on macOS with `brew install llvm`. On this Mac I used Homebrew LLVM for the fuzz target and Apple Clang for the main build.
+
+```sh
+# On Linux, replace the compiler path with clang++.
+cmake -S . -B build/fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DCMAKE_CXX_COMPILER="$(brew --prefix llvm)/bin/clang++" \
+  -DOB_FUZZ=ON -DBUILD_TESTING=OFF -DOB_BENCHMARKS=OFF
+cmake --build build/fuzz --target fuzz_itch
+python3 scripts/fuzz_corpus.py build/fuzz/corpus
+build/fuzz/fuzz_itch build/fuzz/corpus -runs=1000000 -max_len=2048 -artifact_prefix=build/fuzz/
+```
+
 ## How it was built and verified
 
 This project was built with AI coding agents. Verification used GoogleTest, CLI integration tests, counting `operator new` hooks, ASan and UBSan, libFuzzer, and an independent Python replay of the complete Nasdaq capture. The CME alpha engine in Rust and Polymarket signal lab are related research projects.
