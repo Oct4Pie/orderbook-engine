@@ -41,7 +41,7 @@ if(BUILD_TESTING)
     include(GoogleTest)
     gtest_discover_tests(ob_tests DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 30)
     foreach(case IN ITEMS replay_oracle replay_boundaries replay_failures threaded_shutdown
-                          match_determinism malformed_commands output_failures day_events)
+                          match_determinism malformed_commands output_failures day_events download_integrity)
         add_test(NAME integration.${case}
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration.py
                     $<TARGET_FILE:itch_replay> $<TARGET_FILE:match_log> ${case})

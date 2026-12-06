@@ -2,6 +2,7 @@
 
 import gzip
 import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -186,6 +187,29 @@ def output_failures(work: Path) -> None:
         assert result.returncode == 1 and reason in result.stderr, result
 
 
+def download_integrity(work: Path) -> None:
+    scripts = work / "scripts"
+    scripts.mkdir()
+    download = scripts / "download_sample.sh"
+    shutil.copyfile(ROOT / "scripts" / download.name, download)
+    fake_bin = work / "bin"
+    fake_bin.mkdir()
+    curl = fake_bin / "curl"
+    curl.write_text('#!/usr/bin/env bash\nprintf "bad download" > "${!#}"\ntouch curl-called\n')
+    curl.chmod(0o755)
+    env = {**os.environ, "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}"}
+    command = ("bash", str(download))
+    sample = work / "data" / "12302019.NASDAQ_ITCH50.gz"
+    result = subprocess.run(command, env=env, capture_output=True, timeout=20)
+    assert result.returncode == 1 and (work / "curl-called").exists(), result
+    assert not sample.exists() and not sample.with_suffix(".gz.part").exists()
+    (work / "curl-called").unlink()
+    sample.write_bytes(b"corrupt cached sample")
+    result = subprocess.run(command, env=env, capture_output=True, timeout=20)
+    assert result.returncode == 1 and not (work / "curl-called").exists(), result
+    assert sample.read_bytes() == b"corrupt cached sample"
+
+
 def main() -> None:
     cases = {
         "replay_oracle": replay_oracle,
@@ -196,6 +220,7 @@ def main() -> None:
         "malformed_commands": malformed_commands,
         "output_failures": output_failures,
         "day_events": day_events,
+        "download_integrity": download_integrity,
     }
     with tempfile.TemporaryDirectory(prefix="case-", dir=Path.cwd()) as work:
         cases[CASE](Path(work))
