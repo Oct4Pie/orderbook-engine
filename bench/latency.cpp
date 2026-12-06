@@ -57,14 +57,15 @@ void timer_floor() {
     percentiles("timer_pair", "none", 0, samples);
 }
 
-void queue_hop(int producer_cpu, int consumer_cpu) {
+template <std::size_t CursorAlignment>
+void queue_hop(std::string_view layout, int producer_cpu, int consumer_cpu) {
     struct Stamp {
         Event event;
         Clock::time_point start;
     };
     constexpr std::size_t warmup = 10'000;
     constexpr std::size_t count = 250'000;
-    Ring<Stamp, 1> queue;
+    Ring<Stamp, 1, CursorAlignment> queue;
     std::vector<std::int64_t> samples;
     samples.reserve(count);
     alignas(128) std::atomic<std::size_t> acknowledged{0};
@@ -91,9 +92,9 @@ void queue_hop(int producer_cpu, int consumer_cpu) {
     });
     producer.join();
     consumer.join();
-    std::cerr << "queue producer_affinity=" << producer_status
+    std::cerr << "queue " << layout << " producer_affinity=" << producer_status
               << " consumer_affinity=" << consumer_status << '\n';
-    percentiles("queue_hop", "spsc", 0, samples);
+    percentiles("queue_hop", layout, 0, samples);
 }
 
 int cpu(std::string_view input) {
@@ -118,7 +119,8 @@ int main(int argc, char** argv) {
             decode_apply(Layout::array, depth);
             decode_apply(Layout::tree, depth);
         }
-        queue_hop(producer, consumer);
+        queue_hop<128>("padded", producer, consumer);
+        queue_hop<alignof(std::atomic<std::size_t>)>("packed", producer, consumer);
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

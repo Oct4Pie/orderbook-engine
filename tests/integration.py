@@ -10,16 +10,16 @@ ROOT = Path(__file__).resolve().parents[1]
 ITCH, MATCH = sys.argv[1:]
 
 
-def run(*args):
+def run(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(args, check=True, capture_output=True, text=True, timeout=20)
 
 
-def fails(*args, reason):
+def fails(*args: str, reason: str) -> None:
     result = subprocess.run(args, capture_output=True, text=True, timeout=20)
     assert result.returncode == 1 and reason in result.stderr, (args, result)
 
 
-def main():
+def main() -> None:
     with tempfile.TemporaryDirectory() as work:
         sample = Path(work) / "test.itch"
         run(sys.executable, str(ROOT / "scripts/generate.py"), str(sample), "--steps", "4000")

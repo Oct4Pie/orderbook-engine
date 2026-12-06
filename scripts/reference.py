@@ -5,7 +5,7 @@ import argparse
 import gzip
 import struct
 from pathlib import Path
-from typing import BinaryIO
+from typing import Protocol
 
 LENGTHS = {ord(tag): length for tag, length in {
     "S": 12, "R": 39, "H": 25, "h": 21, "Y": 20, "L": 26, "V": 35, "W": 12,
@@ -20,6 +20,10 @@ REPLACE = struct.Struct(">QQII").unpack_from
 ADD = struct.Struct(">QcI").unpack_from
 MASK = (1 << 64) - 1
 Orders = dict[int, tuple[int, bool, int, int]]
+
+
+class Readable(Protocol):
+    def read(self, size: int, /) -> bytes: ...
 
 
 def checkpoint(active: Orders, label: str, sequence: int) -> None:
@@ -42,7 +46,7 @@ def checkpoint(active: Orders, label: str, sequence: int) -> None:
     print(f"{label},{sequence},{len(active)},{levels},{digest:x}", flush=True)
 
 
-def replay(stream: BinaryIO, interval: int, require_day: bool) -> None:
+def replay(stream: Readable, interval: int, require_day: bool) -> None:
     active: Orders = {}
     sequence = 0
     carry = b""

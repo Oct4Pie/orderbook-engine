@@ -37,3 +37,25 @@ The SPSC producer publishes initialized slots with a release store. The consumer
 ## Backtest and checks
 
 A shadow order joins behind displayed orders once modeled entry latency has elapsed. Changes to earlier IDs reduce shares ahead, while later orders cannot advance the queue by cancellation. Only qualifying visible executions generate passive fills. The quote model is a one-sided top-of-book imbalance strategy with inventory controls, delayed cancellation and configurable fees. The historical feed remains unchanged. An independent Python replay uses dictionaries and insertion-ordered FIFO state and compares full-state snapshots at intermediate and final checkpoints. A final-day empty book alone is a weak check.
+
+## Capacity and ownership
+
+The parser borrows a contiguous input buffer until it returns. The queue transfers a normalized event by value. The receive side owns the book and strategy. The book owns its slabs and ID table, and integer indices stay valid across AVL rotations. Returning a slab slot to its free list invalidates references to that slot. Each live price level owns a head and tail index and an aggregate share count. Each resting order stores both neighbor indices, so a cancel of a known order unlinks it without scanning the queue.
+
+The ID hash table uses linear probing at a maximum load no higher than half. Backward-shift deletion preserves the probe chain and avoids tombstones accumulating across a day. Replacement validates the incoming ID, symbol, size, and level capacity before removing the old ID. A sole occupant frees a price level that replacement can reuse. The array layout reserves a per-symbol, per-side slice of indices with a fixed depth. On sparse books this can reserve much more address space than it touches. Tree nodes share the level pool across symbols.
+
+Exact Linux affinity requests use the calling thread's CPU set. On Apple Silicon the advisory policy can be declined at runtime. In either case the application reports the result of the request. The allocation test scopes tracking to slice decode, ring operations, book mutations, and matching with an in-memory sink. Capture opening, zlib buffering, logging, snapshot emission, and thread startup occur outside those operations.
+
+## Matching contract
+
+A limit remainder rests if capacity allows. If a partially filled limit hits a resting capacity limit, its executions stand and the engine reports the canceled remainder as `capacity`. Market orders can sweep the book. IOC and FOK are price-limited. A market, limit, or IOC stops at the first resting order from the same owner, with preceding third-party fills kept. An FOK that reaches that barrier in its preflight cancels in full. The immediate trade callback is nonthrowing, synchronous, and must never reenter the matcher.
+
+## Backtest assumptions
+
+Market-hours events and symbol trading status control eligibility. The model permits one active shadow quote and one in-flight replace or cancel. The same deterministic latency applies in both directions. At acknowledgement, a passive order joins behind the displayed tail at its price. The order's arrival cutoff distinguishes old references from later additions and replacements, even when references are reused or numerically out of order. Reductions of an ahead order consume its displayed shares. After the queue clears, an eligible execution against a newer order can fill the quote, up to the smaller of the execution size and the remaining shadow size.
+
+The model uses ordinary `E` executions to award fills. It accounts for `C` executions in displayed queue depletion. To model post-only order behavior, it drops a shadow quote if the historical opposing touch crosses it. Market close and halts clear active and pending quotes. Open inventory is marked at the last uncrossed continuous-session midpoint. PnL includes configurable per-share fees. Hidden liquidity, order interaction across venues, strategy market impact, correction of busted fills, and a price-taking liquidation are outside the simulation.
+
+## Checkpoint format
+
+Within each checkpoint, traverse symbols by locate, bids before asks, prices in best-first order, and orders in FIFO. For each order, mix the packed symbol/side/price word, the reference number, and remaining shares into a 64-bit hash. The comparison includes active-order and price-level counts. The Python model derives FIFO from dictionary insertion order and a stable sort. Periodic checkpoints catch wrong state well before the empty closing snapshot.

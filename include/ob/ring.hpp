@@ -8,7 +8,8 @@
 namespace ob {
 
 // Exactly one producer and one consumer. Each cursor is written by its owner.
-template <class T, std::size_t Capacity>
+// CursorAlignment can be lowered by the benchmark to put both cursors on one cache line.
+template <class T, std::size_t Capacity, std::size_t CursorAlignment = 128>
 class Ring {
     static_assert(Capacity > 0 && (Capacity & (Capacity - 1)) == 0);
     static_assert(std::atomic<std::size_t>::is_always_lock_free);
@@ -32,8 +33,8 @@ public:
     }
 
 private:
-    alignas(128) std::atomic<std::size_t> write_{0};
-    alignas(128) std::atomic<std::size_t> read_{0};
+    alignas(CursorAlignment) std::atomic<std::size_t> write_{0};
+    alignas(CursorAlignment) std::atomic<std::size_t> read_{0};
     alignas(128) std::array<T, Capacity> slots_{};
 };
 
