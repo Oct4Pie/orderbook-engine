@@ -56,7 +56,7 @@ public:
 
     template <class Visit>
     void for_levels(std::uint16_t symbol, Side side, Visit&& visit) const {
-        if (symbol >= limits_.symbols) return;
+        if (!has_lane(symbol, side)) return;
         const auto& lane = lanes_[lane_of(symbol, side)];
         if (layout_ == Layout::tree) {
             walk(lane.root, side, visit);
@@ -82,6 +82,9 @@ private:
     std::size_t size_{}, level_count_{};
     std::uint64_t arrival_{};
 
+    bool has_lane(std::uint16_t symbol, Side side) const noexcept {
+        return symbol < limits_.symbols && (side == Side::buy || side == Side::sell);
+    }
     static std::size_t lane_of(std::uint16_t symbol, Side side) noexcept {
         return std::size_t{symbol} * 2 + static_cast<unsigned>(side);
     }

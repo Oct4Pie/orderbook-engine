@@ -157,6 +157,18 @@ TEST_P(LayoutTest, FifoPartialCancelReplaceAndIsolation) {
     EXPECT_EQ(book.remove(2, 14), Status::missing);
 }
 
+TEST_P(LayoutTest, InvalidSideCannotReadOrVisitAnotherLane) {
+    Book book(GetParam(), {8, 8, 2, 8});
+    ASSERT_EQ(book.add(1, Side::buy, 1, 100, 10), Status::ok);
+    const auto invalid = static_cast<Side>(2);
+    EXPECT_EQ(book.best(0, invalid), nullptr);
+    EXPECT_EQ(book.at(0, invalid, 100), nullptr);
+    book.for_levels(0, invalid, [](const Level&) {
+        ADD_FAILURE() << "invalid side visited a valid lane";
+        return false;
+    });
+}
+
 TEST_P(LayoutTest, ReplacementIsAtomicAtCapacity) {
     Book book(GetParam(), {2, 1, 1, 1});
     ASSERT_EQ(book.add(0, Side::buy, 1, 10, 1), Status::ok);

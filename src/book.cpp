@@ -68,7 +68,7 @@ Index* Book::lower_bound(std::uint16_t symbol, Side side, std::uint32_t price) c
 }
 
 Index Book::find_level(std::uint16_t symbol, Side side, std::uint32_t price) const noexcept {
-    if (symbol >= limits_.symbols) return 0;
+    if (!has_lane(symbol, side)) return 0;
     const auto& lane = lanes_[lane_of(symbol, side)];
     if (layout_ == Layout::array) {
         const auto* found = lower_bound(symbol, side, price);
@@ -84,7 +84,7 @@ Index Book::find_level(std::uint16_t symbol, Side side, std::uint32_t price) con
 }
 
 const Level* Book::best(std::uint16_t symbol, Side side) const noexcept {
-    if (symbol >= limits_.symbols) return nullptr;
+    if (!has_lane(symbol, side)) return nullptr;
     const auto index = lanes_[lane_of(symbol, side)].best;
     return index ? &levels_[index] : nullptr;
 }
@@ -223,7 +223,7 @@ void Book::erase_level(Index index) noexcept {
 
 Status Book::add(std::uint16_t symbol, Side side, std::uint64_t id,
                  std::uint32_t price, std::uint32_t quantity, std::uint32_t owner) noexcept {
-    if (!quantity || symbol >= limits_.symbols || (side != Side::buy && side != Side::sell)) {
+    if (!quantity || !has_lane(symbol, side)) {
         return Status::invalid;
     }
     const auto slot = id_slot(id);
