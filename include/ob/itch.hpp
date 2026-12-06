@@ -10,7 +10,7 @@ enum class Side : std::uint8_t { buy, sell };
 enum class Action : std::uint8_t { ignore, add, execute, cancel, remove, replace };
 
 struct Event {
-    std::uint64_t timestamp{}, id{}, replacement{};
+    std::uint64_t timestamp{}, id{}, replacement{}, stock{};
     std::uint32_t price{}, quantity{};
     std::uint16_t symbol{};
     Side side{};
@@ -67,6 +67,9 @@ inline Decode decode(std::span<const std::byte> payload, Event& destination) noe
     event.symbol = static_cast<std::uint16_t>(big_endian<2>(bytes + 1));
     event.timestamp = big_endian<6>(bytes + 5);
     switch (event.type) {
+    case 'R':
+        event.stock = big_endian<8>(bytes + 11);
+        break;
     case 'S': case 'H':
         event.code = static_cast<char>(bytes[event.type == 'S' ? 11 : 19]);
         break;
