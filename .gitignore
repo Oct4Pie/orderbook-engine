@@ -1,5 +1,15 @@
 /build*/
 /data/
 /.venv/
+/venv/
 __pycache__/
+.cache/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.ipynb_checkpoints/
+*.profraw
+*.profdata
+*.gguf
+*.safetensors
 .DS_Store
