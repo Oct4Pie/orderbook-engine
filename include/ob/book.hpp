@@ -14,7 +14,7 @@ enum class Layout { array, tree };
 enum class Status { ok, invalid, missing, duplicate, capacity };
 
 struct Order {
-    std::uint64_t id{};
+    std::uint64_t id{}, arrival{};
     std::uint32_t quantity{}, owner{};
     Index level{}, previous{}, next{};
 };
@@ -63,7 +63,7 @@ public:
         } else {
             const auto* entries = flat_entries(symbol, side);
             for (Index i = 0; i < lane.count; ++i) {
-                visit(levels_[entries[side == Side::buy ? lane.count - 1 - i : i]]);
+                if (!visit(levels_[entries[side == Side::buy ? lane.count - 1 - i : i]])) break;
             }
         }
     }
@@ -80,6 +80,7 @@ private:
     std::unique_ptr<Index[]> flat_;
     Index free_order_{1}, free_level_{1};
     std::size_t size_{}, level_count_{};
+    std::uint64_t arrival_{};
 
     static std::size_t lane_of(std::uint16_t symbol, Side side) noexcept {
         return std::size_t{symbol} * 2 + static_cast<unsigned>(side);
@@ -107,12 +108,12 @@ private:
     Index erase_tree(Index root, std::uint32_t price) noexcept;
 
     template <class Visit>
-    void walk(Index index, Side side, Visit& visit) const {
-        if (!index) return;
+    bool walk(Index index, Side side, Visit& visit) const {
+        if (!index) return true;
         const auto& current = levels_[index];
-        walk(side == Side::buy ? current.right : current.left, side, visit);
-        visit(current);
-        walk(side == Side::buy ? current.left : current.right, side, visit);
+        return walk(side == Side::buy ? current.right : current.left, side, visit) &&
+               visit(current) &&
+               walk(side == Side::buy ? current.left : current.right, side, visit);
     }
 };
 

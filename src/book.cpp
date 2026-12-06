@@ -240,7 +240,7 @@ Status Book::add(std::uint16_t symbol, Side side, std::uint64_t id,
     auto& level = levels_[level_index];
     const auto index = free_order_;
     free_order_ = orders_[index].next;
-    orders_[index] = {id, quantity, owner, level_index, level.tail, 0};
+    orders_[index] = {id, ++arrival_, quantity, owner, level_index, level.tail, 0};
     if (level.tail) orders_[level.tail].next = index;
     else level.head = index;
     level.tail = index;
