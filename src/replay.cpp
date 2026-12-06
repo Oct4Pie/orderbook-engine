@@ -23,6 +23,7 @@ namespace {
 
 using namespace ob;
 using Clock = std::chrono::steady_clock;
+constexpr std::string_view day_events = "OSQMEC";
 
 template <class T>
 T number(std::string_view text) {
@@ -136,6 +137,17 @@ public:
     void apply(const Event& event, std::uint64_t sequence) {
         if (gate_.accept(sequence) != Sequence::accepted) throw std::runtime_error("sequence discontinuity");
         if (end_seen_) throw std::runtime_error("frame after End of Messages");
+        if (options_.require_day) {
+            if (sequence == 1 && (event.type != 'S' || event.code != 'O')) {
+                throw std::runtime_error("capture must start with the full-day O event");
+            }
+            if (event.type == 'S') {
+                if (event.code != day_events[day_stage_]) {
+                    throw std::runtime_error("unexpected full-day event at frame " + std::to_string(sequence));
+                }
+                ++day_stage_;
+            }
+        }
         if (!strategy_ && options_.ticker && event.type == 'R' && event.stock == *options_.ticker) {
             auto config = options_.strategy;
             config.symbol = event.symbol;
@@ -153,7 +165,6 @@ public:
         peak_orders_ = std::max(peak_orders_, book_.size());
         peak_levels_ = std::max(peak_levels_, book_.level_count());
         if (event.type == 'S') {
-            if (event.code == 'O' && sequence == 1) start_seen_ = true;
             if (event.code == 'C') end_seen_ = true;
             print(event.code, sequence);
         } else if (options_.interval && sequence % options_.interval == 0) {
@@ -163,8 +174,8 @@ public:
 
     void finish() {
         const auto count = gate_.expected() - 1;
-        if (options_.require_day && (!start_seen_ || !end_seen_)) {
-            throw std::runtime_error("capture lacks full-day O/C boundaries");
+        if (options_.require_day && day_stage_ != day_events.size()) {
+            throw std::runtime_error("capture lacks full-day OSQMEC events");
         }
         if (options_.ticker && !strategy_) throw std::runtime_error("ticker was not in the directory");
         print('F', count);
@@ -194,7 +205,8 @@ private:
     SequenceGate gate_;
     std::optional<Strategy> strategy_;
     std::size_t peak_orders_{}, peak_levels_{};
-    bool start_seen_{}, end_seen_{};
+    std::size_t day_stage_{};
+    bool end_seen_{};
 };
 
 struct Packet {

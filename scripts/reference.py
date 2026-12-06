@@ -50,7 +50,8 @@ def replay(stream: Readable, interval: int, require_day: bool) -> None:
     active: Orders = {}
     sequence = 0
     carry = b""
-    start = end_seen = False
+    day_events: list[str] = []
+    end_seen = False
     while chunk := stream.read(2**20):
         data = carry + chunk
         offset = 0
@@ -67,6 +68,8 @@ def replay(stream: Readable, interval: int, require_day: bool) -> None:
             if LENGTHS.get(kind) != length:
                 raise ValueError(f"invalid frame {sequence} type {kind} length {length}")
             body = start_at + 11
+            if require_day and sequence == 1 and (kind != 83 or data[body] != ord("O")):
+                raise ValueError("capture must start with the full-day O event")
             if kind in (65, 70):  # A, F
                 ref, side, quantity = ADD(data, body)
                 if ref in active or side not in (b"B", b"S") or not quantity:
@@ -96,7 +99,12 @@ def replay(stream: Readable, interval: int, require_day: bool) -> None:
                 active[new] = (symbol, sell, price, quantity)
             if kind == 83:  # S
                 code = chr(data[body])
-                start = start or (sequence == 1 and code == "O")
+                if code not in "OSQMEC":
+                    raise ValueError("invalid system event code")
+                if require_day:
+                    day_events.append(code)
+                    if not "OSQMEC".startswith("".join(day_events)):
+                        raise ValueError(f"unexpected full-day event at frame {sequence}")
                 end_seen = code == "C"
                 checkpoint(active, code, sequence)
             elif interval and sequence % interval == 0:
@@ -105,8 +113,8 @@ def replay(stream: Readable, interval: int, require_day: bool) -> None:
         carry = data[offset:]
     if carry:
         raise ValueError("truncated ITCH frame")
-    if require_day and not (start and end_seen):
-        raise ValueError("capture lacks full-day O/C boundaries")
+    if require_day and "".join(day_events) != "OSQMEC":
+        raise ValueError("capture lacks full-day OSQMEC events")
     checkpoint(active, "F", sequence)
 
 

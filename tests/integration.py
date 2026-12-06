@@ -56,14 +56,15 @@ def addition(ref: int, quantity: int) -> bytes:
 
 def replay_boundaries(work: Path) -> None:
     sample = work / "buffer.itch"
-    opening = frame(b"S", b"O") + addition(9, 20)
+    opening = frame(b"S", b"O") + frame(b"S", b"S") + addition(9, 20)
     # Put the two bytes of the C frame's length on opposite sides of the C++ refill.
-    prefix = opening + frame(b"B", bytes(8)) * 3 + frame(b"Y", bytes(9)) * 23_826
+    prefix = opening + frame(b"B", bytes(8)) * 17 + frame(b"Y", bytes(9)) * 23_812
     assert len(prefix) == 512 * 1024 - 1
     # The execution prints at 300, but the remaining order stays at price 100.
     execution = frame(b"C", struct.pack(">QIQcI", 9, 7, 1, b"Y", 300), 1)
     raw = (prefix + execution + addition(2, 12) + frame(b"S", b"Q")
-           + frame(b"U", struct.pack(">QQII", 9, 1, 10, 100), 1) + frame(b"S", b"C"))
+           + frame(b"U", struct.pack(">QQII", 9, 1, 10, 100), 1)
+           + b"".join(frame(b"S", bytes([code])) for code in b"MEC"))
     sample.write_bytes(raw)
     flags = ("--checkpoint", "0", "--require-day")
     expected = run(sys.executable, str(ROOT / "scripts/reference.py"), str(sample), *flags).stdout
@@ -114,6 +115,19 @@ def threaded_shutdown(work: Path) -> None:
         result = fails(ITCH, str(sample), *CAPACITY, layout, "--threaded", "--checkpoint", "18001",
                        reason="truncated ITCH frame")
         assert result.stdout.startswith("P,18001,1,1,"), result
+
+
+def day_events(work: Path) -> None:
+    sample = work / "day.itch"
+    for codes in (b"OC", b"OSQMOC", b"SOQMEC", b"OSQEC"):
+        sample.write_bytes(b"".join(frame(b"S", bytes([code])) for code in codes))
+        for mode in MODES:
+            fails(ITCH, str(sample), *CAPACITY, *mode, "--require-day", reason="full-day")
+        fails(sys.executable, str(ROOT / "scripts/reference.py"), str(sample), "--require-day",
+              reason="full-day")
+    sample.write_bytes(frame(b"S", b"\n"))
+    result = fails(ITCH, str(sample), *CAPACITY, reason="malformed")
+    assert result.stdout == ""
 
 
 def match_determinism(work: Path) -> None:
@@ -181,6 +195,7 @@ def main() -> None:
         "match_determinism": match_determinism,
         "malformed_commands": malformed_commands,
         "output_failures": output_failures,
+        "day_events": day_events,
     }
     with tempfile.TemporaryDirectory(prefix="case-", dir=Path.cwd()) as work:
         cases[CASE](Path(work))

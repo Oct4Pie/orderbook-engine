@@ -71,7 +71,14 @@ inline Decode decode(std::span<const std::byte> payload, Event& destination) noe
     case 'R':
         event.stock = big_endian<8>(bytes + 11);
         break;
-    case 'S': case 'W':
+    case 'S':
+        event.code = static_cast<char>(bytes[11]);
+        switch (event.code) {
+        case 'O': case 'S': case 'Q': case 'M': case 'E': case 'C': break;
+        default: return Decode::invalid;
+        }
+        break;
+    case 'W':
         event.code = static_cast<char>(bytes[11]);
         break;
     case 'H':
