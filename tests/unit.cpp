@@ -424,6 +424,18 @@ TEST_F(StrategyTimeline, ReplacementRequeuesAheadOrderAndShortFillsStopAtInvento
     EXPECT_EQ(strategy.result().orders, 2U);
 }
 
+TEST_F(StrategyTimeline, UnchangedTargetKeepsQueuePriority) {
+    ASSERT_NO_FATAL_FAILURE(open_with_sell_imbalance());
+    step({.timestamp = 12, .id = 2, .price = 1'000'000, .quantity = 10, .symbol = 1,
+          .side = Side::sell, .action = Action::add});
+    step({.timestamp = 22});
+    EXPECT_EQ(strategy.result().orders, 1U);
+    EXPECT_EQ(strategy.ahead(), 50U);
+    step({.timestamp = 23, .id = 90, .symbol = 1, .action = Action::remove});
+    step({.timestamp = 24, .id = 2, .quantity = 2, .symbol = 1, .action = Action::execute, .type = 'E'});
+    EXPECT_EQ(strategy.result().shares, 2U);
+}
+
 TEST_F(StrategyTimeline, CancelLatencyAndMarketCloseKeepTheirEventBoundaries) {
     ASSERT_NO_FATAL_FAILURE(open_with_sell_imbalance());
     step({.timestamp = 12, .id = 2, .price = 1'000'000, .quantity = 10, .symbol = 1,

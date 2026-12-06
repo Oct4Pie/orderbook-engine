@@ -99,8 +99,9 @@ void Strategy::after(const Event& event, const Book& book) noexcept {
         }
     }
     if (quote_ && !passive(quote_->target, book)) quote_.reset();
-    const auto current = quote_ ? std::optional{quote_->target} : std::nullopt;
-    if (!pending_ && target != current) pending_ = Pending{target, now_ + config_.latency_ns};
+    if (pending_) return;
+    const bool same_target = quote_ ? target && *target == quote_->target : !target;
+    if (!same_target) pending_ = Pending{target, now_ + config_.latency_ns};
 }
 
 } // namespace ob
