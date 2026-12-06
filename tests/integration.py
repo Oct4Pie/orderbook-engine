@@ -99,6 +99,8 @@ def replay_failures(work: Path) -> None:
         corrupt.write_bytes(compressed[:-8] + bytes([crc]) + compressed[-7:])
         fails(ITCH, str(corrupt), *CAPACITY, *mode, reason="gzip read failed")
         fails(ITCH, str(sample), *CAPACITY, *mode, "--ticker", "NOPE", reason="ticker was not")
+        fails(ITCH, str(sample), *CAPACITY, *mode, "--ticker", "TEST1", "--fee", "1e308",
+              reason="strategy accounting overflow")
 
 
 def threaded_shutdown(work: Path) -> None:

@@ -9,6 +9,7 @@
 #include <array>
 #include <charconv>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <exception>
 #include <iomanip>
@@ -178,6 +179,9 @@ public:
             throw std::runtime_error("capture lacks full-day OSQMEC events");
         }
         if (options_.ticker && !strategy_) throw std::runtime_error("ticker was not in the directory");
+        if (strategy_ && !std::isfinite(strategy_->result().net())) {
+            throw std::runtime_error("strategy accounting overflow");
+        }
         print('F', count);
         std::cerr << "frames=" << count << " peak_orders=" << peak_orders_
                   << " peak_levels=" << peak_levels_ << '\n';
