@@ -31,4 +31,4 @@ I used an independent replay to check feed reconstruction, then tested matching 
 
 ## License
 
-The repository has no license file.
+[MIT](LICENSE).
