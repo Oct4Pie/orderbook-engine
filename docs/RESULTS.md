@@ -1,93 +1,71 @@
-# Measured results
+# Results
 
-Measured locally on December 5, 2026, on an Apple M5 Max with 18 CPU cores, 128 GiB of RAM and 128-byte cache lines, running macOS 27.0.1 on arm64. The release binary used Apple Clang 21 and CMake Release optimization.
+Apple M5 Max, 18 cores, 128 GiB RAM, 128-byte cache lines, macOS 27.0.1 arm64, Apple Clang 21, CMake Release. Local measurements from December 5–6, 2026.
 
-## Full Nasdaq capture
+## Price indexes
 
-NASDAQ TotalView-ITCH from December 30, 2019, compressed size **3,524,013,057 bytes**, SHA-256 **ef03df46a27e6bda4dead017f84c2e3979df7211f02c7868b51d53fceb99c689**. The sample came from the [Nasdaq public archive](https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/).
+The December 6 run used one symbol with resting bids and a randomized price choice in an `A E X U D F D` cycle. Both layouts saw the same frames. Throughput is the median of five CPU-time runs. Latency uses 700,000 warmed operations per row and includes two clock reads. It excludes gzip, I/O, snapshots, and the queue. The back-to-back clock readings were 0/42/42 ns at p50/p99/p99.9.
 
-The inline AVL book, threaded array book, and independent Python model matched at all **17 checkpoints** over **268,744,780 frames**. That includes the open, periodic intraday checkpoints, and the final state. Peak live state was **1,924,078 orders** and **784,060 price levels**. The matching empty final book is a weaker check than the intraday comparisons below.
+| Resting levels | Index | Million frames/s | p50 ns | p99 ns | p99.9 ns |
+|---:|---|---:|---:|---:|---:|
+| 32 | Array | 49.48 | 41 | 125 | 208 |
+| 32 | AVL | 41.50 | 41 | 125 | 167 |
+| 512 | Array | 23.16 | 42 | 167 | 250 |
+| 512 | AVL | 22.67 | 42 | 167 | 333 |
+| 4,096 | Array | 7.51 | 42 | 792 | 2,083 |
+| 4,096 | AVL | 14.59 | 42 | 291 | 625 |
 
-| Checkpoint | Frame | Orders | Levels | Identical digest |
+The array led on throughput at 32 levels. At 512, throughput and p99 were close. At 4,096, the AVL processed 1.94 times as many frames per second and had lower tail latency. This single bid-side mix creates and removes levels throughout the array, where shifts still cost time.
+
+Parser-only throughput was 294.09 million frames/s. Grouped and shuffled dispatch controls ran at 293.63 and 127.28 million frames/s. Shuffling changes predictability and instruction locality. Hardware counter measurements remain open.
+
+## Queue
+
+The timer spans enqueue to dequeue, with an acknowledgement keeping one event in flight. Each row used 250,000 samples after warm-up, with affinity disabled. The timings include scheduling and clock cost.
+
+| Run | Cursor placement | p50 ns | p99 ns | p99.9 ns |
+|---|---|---:|---:|---:|
+| Dec 5 | Separate lines | 208 | 500 | 584 |
+| Dec 5 | Same line | 417 | 542 | 625 |
+| Dec 6 | Separate lines | 167 | 459 | 2,917 |
+| Dec 6 | Same line | 84 | 417 | 500 |
+
+The median flipped between runs, so these unpinned runs give no stable ranking. The queue tests cover slot reuse and shutdown. Full-width cursor rollover and all scheduling interleavings remain untested.
+
+## Nasdaq replay
+
+December 30, 2019 TotalView-ITCH capture, 3,524,013,057 compressed bytes. SHA-256 `ef03df46a27e6bda4dead017f84c2e3979df7211f02c7868b51d53fceb99c689`. [Nasdaq archive](https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/)
+
+Inline AVL and threaded array matched the Python replay at all 17 checkpoints over 268,744,780 frames. Peak live state was 1,924,078 orders and 784,060 levels. This checks state with different replay topologies. The in-memory benchmark above controls for topology.
+
+| Checkpoint | Frame | Orders | Levels | Digest |
 |---|---:|---:|---:|---|
-| Market hours start | 6,696,722 | 414,433 | 255,862 | `8d356165d2ec2f94` |
+| Market opens | 6,696,722 | 414,433 | 255,862 | `8d356165d2ec2f94` |
 | Periodic | 100,000,000 | 1,759,999 | 746,526 | `3713ba600fd48c2b` |
-| Market hours end | 265,920,782 | 1,758,807 | 724,322 | `98d0484c13efcda8` |
+| Market closes | 265,920,782 | 1,758,807 | 724,322 | `98d0484c13efcda8` |
 | Final | 268,744,780 | 0 | 0 | `cbf29ce484222325` |
 
-The replay comparison uses gzip input and writes checkpoints for both layouts. Inline AVL and threaded array use different execution topologies, so the timed in-memory benchmark below is the controlled layout comparison.
+## AAPL backtest
 
-## Parser, book and queue
+60% imbalance threshold, 250 µs entry and cancel latency, 100 shares per order, 500-share inventory limit, $0.003/share in fees.
 
-Google Benchmark reports the median throughput of five CPU-time repetitions. The in-memory mix cycles through `A E X U D F D` against one symbol and uses randomized price changes across the resting levels. Parser-only throughput on this mix was **187.40 million frames/s**. Grouping the same frames by type yielded **188.05 million frames/s** in the dispatch control. Shuffling them yielded **94.35 million frames/s**. This is consistent with a dispatch predictability cost. The grouped and shuffled runs also change instruction locality.
+84,173 accepted quotes, 1,063 fill events, 66,520 shares filled. Final inventory was short 66 shares, marked at the last continuous-session midpoint of $291.68. Gross marked PnL was −$554.38. Fees of $199.56 brought net marked PnL to −$753.94. These are simulated fills for one session and one parameter set.
 
-Single-message latency measured 700,000 warmed operations per row. It includes the two clock reads and excludes gzip, I/O, snapshots, and handoff. Nearest-rank p50/p99/p99.9 for a back-to-back clock pair were **0/42/42 ns**. That quantization limits how finely you can compare fast medians.
+## Local checks
 
-| Resting price levels | Layout | Million frames/s | p50 ns | p99 ns | p99.9 ns |
-|---:|---|---:|---:|---:|---:|
-| 32 | Array | 28.77 | 42 | 166 | 167 |
-| 32 | AVL | 32.89 | 42 | 125 | 209 |
-| 512 | Array | 14.36 | 42 | 209 | 292 |
-| 512 | AVL | 18.41 | 42 | 208 | 250 |
-| 4,096 | Array | 6.69 | 83 | 583 | 750 |
-| 4,096 | AVL | 12.19 | 42 | 292 | 417 |
+- Release, ASan/UBSan, and ThreadSanitizer each passed 38 tests on macOS in the December 5 runs. Benchmark-enabled Release passed 40 on macOS and 39 on Ubuntu 24.04 arm64 with GCC 13 in Colima. macOS also injects a worker-launch failure. The default suite uses synthetic captures.
+- LLVM reported 95.80% line and 88.33% branch coverage, with 10 mismatched function records in the merged report.
+- The warmed decoder, ring, book, and matcher loops recorded zero calls to global `operator new` for both layouts. Capture setup, gzip, startup, logging, and snapshots are outside those loops.
+- Clang 23.1.7 libFuzzer with ASan/UBSan completed 1,000,000 inputs (seed 7331, up to 2,048 bytes) without a crash.
 
-At 4,096 levels the AVL processed about 1.8× as many frames per second and cut p99 from 583 ns to 292 ns. In separate Instruments Time Profiler captures of that workload, `_platform_memmove` was the leaf in **1,009 of 1,782** timed array stacks, while AVL balancing was the leaf in **902 of 2,026** tree stacks. These are sampled stacks under each benchmark function. Hardware branch-miss and cache-miss counts are still open.
-
-The queue hop timed delivery of a normalized event from immediately before enqueue to immediately after dequeue. An acknowledgement kept the queue at one message in flight. Each row used 250,000 samples after warm-up, without affinity hints.
-
-| Ring cursor layout | p50 ns | p99 ns | p99.9 ns |
-|---|---:|---:|---:|
-| Padded, separate lines | 208 | 500 | 584 |
-| Packed, same line | 417 | 542 | 625 |
-
-The padded cursor had a lower median in this run. The M5 Max figures include scheduling and clock costs. Linux affinity succeeded inside Colima, while dedicated-core topology remains a bare-metal experiment.
-
-## AAPL imbalance backtest
-
-The strategy used a 60% imbalance threshold, 250 µs entry and cancel latency, 100-share orders, a 500-share inventory limit, and $0.003 per filled share. These are simulation inputs. Measured outputs from the December 30 capture follow.
-
-| Measure | Result |
-|---|---:|
-| Accepted shadow quotes | 84,173 |
-| Fill events | 1,063 |
-| Shares filled | 66,520 |
-| Final inventory | −66 shares |
-| Last continuous-session midpoint | $291.68 |
-| Gross marked PnL | −$554.38 |
-| Fees | $199.56 |
-| Net marked PnL | **−$753.94** |
-
-The strategy lost money before fees. The result marks the remaining short position at midpoint and reflects one historical day and one set of assumptions.
-
-## Local verification
-
-CTest counts each parameterized layout separately. The Linux run used Ubuntu 24.04 arm64 and GCC 13 in the local Colima VM.
-
-| Suite | First pass | Second pass | Third pass |
-|---|---:|---:|---:|
-| C++ unit, model, and allocation tests | 14 | 26 | 29 |
-| CLI and script integration entries | 1 | 6 | 9 |
-| Default runner total | **15** | **32** | **38** |
-| Benchmark-enabled runner total | | | **40 macOS / 39 Ubuntu** |
-
-- The macOS Release, ASan/UBSan and ThreadSanitizer runs each passed **38** tests. Release with benchmarks enabled passed **40** on macOS and **39** on Ubuntu. macOS additionally tests an injected failure on the second worker launch. The fresh-clone demo and suite passed from a temporary clone with no custom environment variables.
-- LLVM reported **95.80% line** and **88.33% branch** coverage for mapped project C++ in `src/` and `include/ob/`. The merged report warned about **10** functions with mismatched records across binaries.
-- The counting allocator recorded **zero** calls to global `operator new` in the warmed parser, ring, book and matching loops for each layout.
-- Homebrew Clang 23.1.7 libFuzzer with ASan and UBSan completed **1,000,000** executions with seed 7331 and a 2,048-byte size limit, without a crash.
-- Ruff, mypy, ShellCheck and actionlint passed locally.
-
-Run `./scripts/verify_day.sh` to compare the full day. For benchmarks, run `./scripts/test.sh build/release -DOB_BENCHMARKS=ON` and `./scripts/measure.sh`. [Fuzzer reproduction](REVIEW_GUIDE.md#run-the-parser-fuzzer)
-
-Capture both deep price-index profiles with Instruments from the same release build.
+To reproduce the fuzz run, configure with Clang and `-DOB_FUZZ=ON`, build `fuzz_itch`, and seed its corpus:
 
 ```sh
-for layout in array tree; do
-  xcrun xctrace record --template 'Time Profiler' --time-limit 6s \
-    --output "$PWD/data/profile-$layout.trace" --launch -- "$PWD/build/release/ob_benchmark" \
-    "--benchmark_filter=parse_apply<Layout::$layout>/4096$" --benchmark_min_time=6s
-  xcrun xctrace export --input "data/profile-$layout.trace" \
-    --xpath '/trace-toc/run[@number="1"]/data/table[@schema="time-profile"]' \
-    --output "data/profile-$layout.xml"
-done
+cmake -S . -B build/fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DCMAKE_CXX_COMPILER=clang++ -DOB_FUZZ=ON -DBUILD_TESTING=OFF
+cmake --build build/fuzz --target fuzz_itch
+python3 scripts/fuzz_corpus.py build/fuzz/corpus
+build/fuzz/fuzz_itch build/fuzz/corpus -runs=1000000 -max_len=2048 -seed=7331
 ```
+
+Use a Clang installation that includes libFuzzer. [Replay and benchmark commands](DESIGN.md#commands)
