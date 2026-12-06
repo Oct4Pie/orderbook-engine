@@ -15,7 +15,7 @@ def run(*args: str) -> subprocess.CompletedProcess[str]:
 
 
 def fails(*args: str, reason: str) -> None:
-    result = subprocess.run(args, capture_output=True, text=True, timeout=20)
+    result = subprocess.run(args, check=False, capture_output=True, text=True, timeout=20)
     assert result.returncode == 1 and reason in result.stderr, (args, result)
 
 

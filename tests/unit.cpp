@@ -238,8 +238,8 @@ TEST_P(LayoutTest, MatchTypesSelfTradeAndPriceTime) {
 }
 
 INSTANTIATE_TEST_SUITE_P(BothBooks, LayoutTest, testing::Values(Layout::array, Layout::tree),
-                         [](const testing::TestParamInfo<Layout>& info) {
-                             return info.param == Layout::array ? "Array" : "Tree";
+                         [](const testing::TestParamInfo<Layout>& parameter) {
+                             return parameter.param == Layout::array ? "Array" : "Tree";
                          });
 
 TEST(Strategy, EntryLatencyQueuePositionAndFees) {
