@@ -1,63 +1,36 @@
 # Order Book Engine
 
-A C++20 NASDAQ TotalView-ITCH 5.0 replay engine, two preallocated FIFO order books, a standalone matcher, and a queue-position backtest. The books share storage and differ in how they index prices, so their benchmark measures the effect of that choice.
+A C++20 project for trading-systems engineers that reconstructs Nasdaq’s displayed order book from TotalView-ITCH 5.0. It compares two allocation-free price indexes, runs a price-time matcher, and simulates passive fills with queue position, latency, and fees.
 
-## Run the tests
+![Recorded CLI demo showing matching Nasdaq ITCH checkpoints and price-time fills](docs/media/demo.gif)
 
-Install a C++20 compiler, CMake 3.24+, Ninja, zlib development files, and Python 3.10 or newer. Run this from the repository root.
-
-```sh
-./scripts/test.sh
-```
-
-This builds and runs the C++ and CLI suites using the same entry point as CI. CMake fetches checksum-pinned GoogleTest on the first build. The suite generates its own captures and needs no services or environment variables. See the [review guide](docs/REVIEW_GUIDE.md#tests) for coverage and limits.
-
-## Run the demo
+## Run it
 
 ```sh
 ./scripts/demo.sh
 ```
 
-The command builds the project, runs the tests, generates a synthetic session, compares threaded C++ replay against Python, and prints fills from [the example matching log](examples/orders.log.txt). CMake downloads checksum-pinned GoogleTest and Google Benchmark sources on the first build.
+The demo generates a synthetic session, checks the threaded replay against Python, and runs the sample matching log. You'll need a C++20 compiler, CMake 3.24+, Ninja, zlib development headers, and Python 3.10+.
 
-## Replay a real Nasdaq session
-
-```sh
-./scripts/verify_day.sh
-build/release/itch_replay data/12302019.NASDAQ_ITCH50.gz --require-day --ticker AAPL
-```
-
-The verification command downloads the December 30, 2019 NASDAQ sample, checks the local copy on first download, and streams it through both implementations. Budget 3.53 GB of disk space for the compressed capture. The download, generated fixtures, and measurements live in the gitignored `data/` directory. [Nasdaq public sample archive](https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/) · [TotalView-ITCH 5.0 specification](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/NQTVITCHSpecification_5.0.pdf)
-
-Replay writes checkpoint CSV to stdout and diagnostics and strategy results to stderr. CSV columns are event code, frame ordinal, active orders, active price levels, and hash. `P` means periodic checkpoint and `F` means final state. The strategy accepts `--latency-ns`, `--fee` in dollars per share, `--size`, `--inventory`, and `--threshold`.
+## Test it
 
 ```sh
-build/release/itch_replay data/12302019.NASDAQ_ITCH50.gz \
-  --require-day --array --flat-depth 8192 --threaded
-build/release/match_log examples/orders.log.txt
-./scripts/measure.sh
+./scripts/test.sh
 ```
 
-The matcher takes `LIMIT`, `MARKET`, `IOC`, `FOK`, and `CANCEL` commands. Priced orders use integer units of $0.0001. Market orders use price zero. Owner IDs drive self-trade prevention. The match log writes fills, command outcomes, and a deterministic final book digest.
+CI uses the same runner. The first test build downloads checksum-pinned GoogleTest.
 
-The measurement command saves Google Benchmark JSON and latency CSV in `data/`. Open [the measurements notebook](notebooks/measurements.ipynb) with Jupyter and Matplotlib to plot the book comparison.
+## Architecture
 
-## Run the parser fuzzer
+A span-based decoder feeds a single book owner directly or through a lock-free SPSC ring. Both books use preallocated order slabs and intrusive FIFO queues. The price index is either a sorted array or a pooled AVL tree. [Design and replay commands](docs/DESIGN.md) · [Code walkthrough](docs/REVIEW_GUIDE.md)
 
-Use Linux Clang with its libFuzzer runtime or install LLVM on macOS with `brew install llvm`. On this Mac I used Homebrew LLVM for the fuzz target and Apple Clang for the main build.
+## Measured results
 
-```sh
-# On Linux, replace the compiler path with clang++.
-cmake -S . -B build/fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-  -DCMAKE_CXX_COMPILER="$(brew --prefix llvm)/bin/clang++" \
-  -DOB_FUZZ=ON -DBUILD_TESTING=OFF -DOB_BENCHMARKS=OFF
-cmake --build build/fuzz --target fuzz_itch
-python3 scripts/fuzz_corpus.py build/fuzz/corpus
-build/fuzz/fuzz_itch build/fuzz/corpus -runs=1000000 -max_len=2048 -artifact_prefix=build/fuzz/
-```
+- **268,744,780 frames** from one real Nasdaq day. Both books matched an independent Python model at all **17 checkpoints**.
+- The AAPL imbalance strategy lost **$753.94 after fees** on that session, marking the remaining position at midpoint.
 
-## How it was built and verified
+[Benchmark latencies, hardware, and backtest assumptions](docs/RESULTS.md)
 
-This project was built with AI coding agents. Verification used GoogleTest, CLI integration tests, counting `operator new` hooks, ASan and UBSan, libFuzzer, and an independent Python replay of the complete Nasdaq capture. The CME alpha engine in Rust and Polymarket signal lab are related research projects.
+## How this was built
 
-Start with the [design](docs/DESIGN.md) and [review guide](docs/REVIEW_GUIDE.md). The [results](docs/RESULTS.md) give the measured replay, benchmark, and AAPL strategy outcomes. [Next steps](docs/NEXT_STEPS.md) has commands for the remaining hardware and data experiments.
+I built this with AI coding agents and verified it with unit and CLI tests, an independent Python replay, ASan/UBSan, libFuzzer, allocation counting, code review, and local benchmarks. The CME alpha engine in Rust and the Polymarket signal lab are related research projects.

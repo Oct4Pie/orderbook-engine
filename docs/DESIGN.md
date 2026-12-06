@@ -20,7 +20,7 @@ flowchart LR
 
 ## Wire and replay
 
-BinaryFILE uses a two-byte big-endian size prefix. The decoder borrows a span, checks frame lengths and decodes scalar fields with byte loads. A normalized event owns its fields, so buffered replay can recycle input immediately. BinaryFILE has no transport sequence number. Replay assigns frame ordinals, and the sequence gate separately exposes duplicate and gap detection for callers with transport sequence numbers. Gaps leave the expected sequence unchanged. No live socket or retransmitter is required for file replay.
+BinaryFILE uses a two-byte big-endian size prefix. The decoder borrows a span, checks frame lengths and decodes scalar fields with byte loads. A normalized event owns its fields, so buffered replay can recycle input immediately. BinaryFILE has no transport sequence number. Replay assigns frame ordinals, and the sequence gate separately exposes duplicate and gap detection for callers with transport sequence numbers. Gaps leave the expected sequence unchanged. Full-day mode requires the six system events `O S Q M E C` in order, with `O` first and `C` last. Gzip input uses zlib's streaming reader, including concatenated members. The public sample is checksum-verified before replay.
 
 ITCH IDs are global within the session. Stock locate identifies the instrument, including for events that do not carry the stock name. Displayed additions, both execution variants, cancellations, deletions and replacements mutate the book. Other messages still count in the sequence. Replacement loses priority. Historical execution prices do not rewrite displayed limit prices.
 
@@ -32,7 +32,7 @@ The standalone matching engine walks best price then queue head. It cancels the 
 
 ## Thread boundary
 
-The SPSC producer publishes initialized slots with a release store. The consumer acquires publication and releases reclaimed slots after copying. The producer acquires reclamation before reuse. Producer and consumer own separate cache lines. The application joins both threads before destroying the ring or input storage. Linux supports exact CPU affinity. macOS exposes advisory affinity groups rather than exact core binding.
+The SPSC producer publishes initialized slots with a release store. The consumer acquires publication and releases reclaimed slots after copying. The producer acquires reclamation before reuse. Producer and consumer own separate cache lines. The caller consumes and one worker produces. The caller joins the worker before destroying the ring or input storage. On a consumer failure, the worker observes a stop request before attempting its next push. Linux supports exact CPU affinity. macOS exposes advisory affinity groups rather than exact core binding.
 
 ## Backtest and checks
 
@@ -48,7 +48,7 @@ Exact Linux affinity requests use the calling thread's CPU set. On Apple Silicon
 
 ## Matching contract
 
-A limit remainder rests if capacity allows. If a partially filled limit hits a resting capacity limit, its executions stand and the engine reports the canceled remainder as `capacity`. Market orders can sweep the book. IOC and FOK are price-limited. A market, limit, or IOC stops at the first resting order from the same owner, with preceding third-party fills kept. An FOK that reaches that barrier in its preflight cancels in full. The immediate trade callback is nonthrowing, synchronous, and must never reenter the matcher.
+A limit remainder rests if capacity allows. If a partially filled limit hits a resting capacity limit, its executions stand and the engine reports the canceled remainder as `capacity`. Market orders can sweep the book. IOC and FOK are price-limited. A market, limit, or IOC stops at the first resting order from the same owner, with preceding third-party fills kept. An FOK that reaches that barrier in its preflight cancels in full. The immediate trade callback is nonthrowing, synchronous, and must never reenter the matcher. The CLI accepts up to 256 bytes per command or comment line, excluding the newline.
 
 ## Backtest assumptions
 
@@ -59,3 +59,17 @@ The model uses ordinary `E` executions to award fills. It accounts for `C` execu
 ## Checkpoint format
 
 Within each checkpoint, traverse symbols by locate, bids before asks, prices in best-first order, and orders in FIFO. For each order, mix the packed symbol/side/price word, the reference number, and remaining shares into a 64-bit hash. The comparison includes active-order and price-level counts. The Python model derives FIFO from dictionary insertion order and a stable sort. Periodic checkpoints catch wrong state well before the empty closing snapshot.
+
+## Run a capture or benchmark
+
+```sh
+./scripts/verify_day.sh
+build/release/itch_replay data/12302019.NASDAQ_ITCH50.gz --require-day --ticker AAPL
+build/demo/match_log examples/orders.log.txt
+./scripts/test.sh build/release -DOB_BENCHMARKS=ON
+./scripts/measure.sh
+```
+
+The verifier checks the SHA-256 of the 3.53 GB compressed Nasdaq sample, builds the replay executable, then compares the inline AVL and threaded array against the Python oracle. It writes the three CSVs under gitignored `data/` and prints strategy results to stderr. The demo builds the standalone matcher into `build/demo`. The measurement script writes Google Benchmark JSON and latency CSV under `data/`. Open [the measurements notebook](../notebooks/measurements.ipynb) in Jupyter with Matplotlib. [Nasdaq sample archive](https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/) · [TotalView-ITCH 5.0 specification](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/NQTVITCHSpecification_5.0.pdf)
+
+Replay writes `event,frame,orders,levels,digest` to stdout. `P` marks a periodic checkpoint and `F` marks the final state. The strategy accepts `--latency-ns`, `--fee` in dollars per share, `--size`, `--inventory`, and `--threshold`. Matching accepts `LIMIT`, `MARKET`, `IOC`, `FOK`, and `CANCEL` in a local command log. Use integer price units of $0.0001 and price zero for market orders. See the [sample log](../examples/orders.log.txt).
