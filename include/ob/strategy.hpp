@@ -52,7 +52,9 @@ private:
     std::optional<Quote> quote_;
     std::optional<Pending> pending_;
     std::uint64_t now_{};
-    bool market_open_{}, trading_{true};
+    bool market_open_{}, trading_{}, operational_halt_{};
+
+    [[nodiscard]] bool active() const noexcept { return market_open_ && trading_ && !operational_halt_; }
 
     [[nodiscard]] bool passive(Target target, const Book& book) const noexcept;
     void acknowledge(const Book& book) noexcept;

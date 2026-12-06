@@ -10,9 +10,9 @@
 #include <charconv>
 #include <chrono>
 #include <cstring>
+#include <exception>
 #include <iomanip>
 #include <iostream>
-#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -37,12 +37,12 @@ T number(std::string_view text) {
 struct Options {
     const char* path{};
     Layout layout{Layout::tree};
-    Limits limits;
+    Limits limits{};
     std::uint64_t interval{25'000'000};
     bool threaded{}, require_day{};
     int producer_cpu{-1}, consumer_cpu{-1};
-    std::optional<std::uint64_t> ticker;
-    StrategyConfig strategy;
+    std::optional<std::uint64_t> ticker{};
+    StrategyConfig strategy{};
 };
 
 Options options(int argc, char** argv) {
@@ -130,15 +130,13 @@ class Replay {
 public:
     explicit Replay(const Options& options)
         : options_(options), book_(options.layout, options.limits) {
-        if (options.ticker) {
-            Strategy validation(options.strategy);
-        }
+        if (options.ticker) static_cast<void>(Strategy(options.strategy));
     }
 
     void apply(const Event& event, std::uint64_t sequence) {
         if (gate_.accept(sequence) != Sequence::accepted) throw std::runtime_error("sequence discontinuity");
         if (end_seen_) throw std::runtime_error("frame after End of Messages");
-        if (options_.ticker && event.type == 'R' && event.stock == *options_.ticker) {
+        if (!strategy_ && options_.ticker && event.type == 'R' && event.stock == *options_.ticker) {
             auto config = options_.strategy;
             config.symbol = event.symbol;
             strategy_.emplace(config);

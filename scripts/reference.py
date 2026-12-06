@@ -5,10 +5,13 @@ import argparse
 import gzip
 import struct
 from pathlib import Path
+from typing import BinaryIO
 
-LENGTHS = dict(zip(b"SRHYLVMWKJAFECXDUPQBIN O".replace(b" ", b""),
-                   (12, 39, 25, 20, 26, 35, 12, 12, 28, 35, 36, 40,
-                    31, 36, 23, 19, 35, 44, 40, 19, 50, 20, 48), strict=True))
+LENGTHS = {ord(tag): length for tag, length in {
+    "S": 12, "R": 39, "H": 25, "h": 21, "Y": 20, "L": 26, "V": 35, "W": 12,
+    "K": 28, "J": 35, "A": 36, "F": 40, "E": 31, "C": 36, "X": 23, "D": 19,
+    "U": 35, "P": 44, "Q": 40, "B": 19, "I": 50, "N": 20, "O": 48,
+}.items()}
 U16 = struct.Struct(">H").unpack_from
 U64 = struct.Struct(">Q").unpack_from
 U32 = struct.Struct(">I").unpack_from
@@ -16,12 +19,13 @@ REDUCE = struct.Struct(">QI").unpack_from
 REPLACE = struct.Struct(">QQII").unpack_from
 ADD = struct.Struct(">QcI").unpack_from
 MASK = (1 << 64) - 1
+Orders = dict[int, tuple[int, bool, int, int]]
 
 
-def checkpoint(active, label, sequence):
+def checkpoint(active: Orders, label: str, sequence: int) -> None:
     # Dict insertion order is queue arrival order, including after replacement.
     # Stable sort groups price levels without disturbing FIFO within each level.
-    def priority(item):
+    def priority(item: tuple[int, tuple[int, bool, int, int]]) -> tuple[int, bool, int]:
         _, (symbol, sell, price, _) = item
         return symbol, sell, price if sell else -price
 
@@ -38,8 +42,8 @@ def checkpoint(active, label, sequence):
     print(f"{label},{sequence},{len(active)},{levels},{digest:x}", flush=True)
 
 
-def replay(stream, interval, require_day):
-    active = {}
+def replay(stream: BinaryIO, interval: int, require_day: bool) -> None:
+    active: Orders = {}
     sequence = 0
     carry = b""
     start = end_seen = False
@@ -55,7 +59,7 @@ def replay(stream, interval, require_day):
             if end_seen:
                 raise ValueError("frame after End of Messages")
             sequence += 1
-            kind = data[start_at]
+            kind = data[start_at] if length else 0
             if LENGTHS.get(kind) != length:
                 raise ValueError(f"invalid frame {sequence} type {kind} length {length}")
             body = start_at + 11
@@ -102,7 +106,7 @@ def replay(stream, interval, require_day):
     checkpoint(active, "F", sequence)
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("capture", type=Path)
     parser.add_argument("--checkpoint", type=int, default=25_000_000)

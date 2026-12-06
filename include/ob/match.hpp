@@ -32,6 +32,7 @@ public:
     explicit Matcher(Layout layout, Limits limits = {100'000, 20'000, 1, 20'000})
         : book_(layout, limits) {}
 
+    // The sink runs synchronously after each fill and must not reenter the matcher.
     template <class Emit>
     MatchResult submit(const Command& command, Emit&& emit) noexcept {
         static_assert(std::is_nothrow_invocable_v<Emit&, const Trade&>);
@@ -80,7 +81,6 @@ public:
     [[nodiscard]] const Book& book() const noexcept { return book_; }
 
 private:
-    enum class Scan { searching, blocked, complete };
     Book book_;
 
     static bool crosses(const Command& command, std::uint32_t price) noexcept {
@@ -90,25 +90,17 @@ private:
 
     bool can_fill(const Command& command, Side opposite) const noexcept {
         auto needed = command.quantity;
-        auto scan = Scan::searching;
         book_.for_levels(0, opposite, [&](const Level& level) {
-            if (scan != Scan::searching) return false;
             if (!crosses(command, level.price)) return false;
             for (auto index = level.head; index; index = book_.order(index).next) {
                 const auto& maker = book_.order(index);
-                if (maker.owner == command.owner) {
-                    scan = Scan::blocked;
-                    return false;
-                }
-                if (maker.quantity >= needed) {
-                    scan = Scan::complete;
-                    return false;
-                }
-                needed -= maker.quantity;
+                if (maker.owner == command.owner) return false;
+                needed -= std::min(needed, maker.quantity);
+                if (!needed) return false;
             }
             return true;
         });
-        return scan == Scan::complete;
+        return needed == 0;
     }
 };
 

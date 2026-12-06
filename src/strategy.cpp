@@ -27,7 +27,7 @@ void Strategy::acknowledge(const Book& book) noexcept {
     const auto target = pending_->target;
     pending_.reset();
     quote_.reset();
-    if (!target || !market_open_ || !trading_ || !passive(*target, book)) return;
+    if (!target || !active() || !passive(*target, book)) return;
     const auto limit = static_cast<std::int64_t>(config_.max_inventory);
     const auto room = target->side == Side::buy ? limit - result_.inventory : limit + result_.inventory;
     const auto quantity = static_cast<std::uint32_t>(std::min<std::int64_t>(config_.order_size, room));
@@ -45,7 +45,12 @@ void Strategy::before(const Event& event, const Book& book) noexcept {
         if (event.code == 'M' || event.code == 'E' || event.code == 'C') market_open_ = false;
     }
     if (event.type == 'H' && event.symbol == config_.symbol) trading_ = event.code == 'T';
-    if (!market_open_ || !trading_) {
+    if (event.type == 'W') trading_ = false;
+    if (event.type == 'h' && event.symbol == config_.symbol) {
+        if (event.code == 'H') operational_halt_ = true;
+        if (event.code == 'T') operational_halt_ = false;
+    }
+    if (!active()) {
         quote_.reset();
         pending_.reset();
         return;
@@ -78,7 +83,7 @@ void Strategy::before(const Event& event, const Book& book) noexcept {
 }
 
 void Strategy::after(const Event& event, const Book& book) noexcept {
-    if (event.symbol != config_.symbol || !market_open_ || !trading_ || event.action == Action::ignore) return;
+    if (event.symbol != config_.symbol || !active() || event.action == Action::ignore) return;
     const auto* bid = book.best(config_.symbol, Side::buy);
     const auto* ask = book.best(config_.symbol, Side::sell);
     std::optional<Target> target;

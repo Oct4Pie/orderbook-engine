@@ -22,9 +22,10 @@ enum class Decode { ok, short_frame, invalid };
 
 constexpr std::size_t payload_size(char type) noexcept {
     switch (type) {
-    case 'S': case 'M': return 12;
+    case 'S': return 12;
     case 'R': return 39;
     case 'H': return 25;
+    case 'h': return 21;
     case 'Y': return 20;
     case 'L': return 26;
     case 'V': return 35;
@@ -70,8 +71,14 @@ inline Decode decode(std::span<const std::byte> payload, Event& destination) noe
     case 'R':
         event.stock = big_endian<8>(bytes + 11);
         break;
-    case 'S': case 'H':
-        event.code = static_cast<char>(bytes[event.type == 'S' ? 11 : 19]);
+    case 'S': case 'W':
+        event.code = static_cast<char>(bytes[11]);
+        break;
+    case 'H':
+        event.code = static_cast<char>(bytes[19]);
+        break;
+    case 'h':
+        if (bytes[19] == std::byte{'Q'}) event.code = static_cast<char>(bytes[20]);
         break;
     case 'A': case 'F':
         event.action = Action::add;

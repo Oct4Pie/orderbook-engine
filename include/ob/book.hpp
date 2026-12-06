@@ -29,7 +29,7 @@ struct Level {
 };
 
 struct Limits {
-    Index orders{2'000'000}, levels{500'000};
+    Index orders{2'500'000}, levels{1'000'000};
     std::uint32_t symbols{65'536}, levels_per_side{2048};
 };
 
