@@ -63,6 +63,14 @@ if(OB_BENCHMARKS)
     if(BUILD_TESTING)
         add_test(NAME benchmark.latency COMMAND ob_latency)
         set_tests_properties(benchmark.latency PROPERTIES TIMEOUT 30)
+        if(APPLE)
+            add_library(ob_fail_thread SHARED tests/fail_thread.cpp)
+            target_link_libraries(ob_fail_thread PRIVATE ob_warnings Threads::Threads)
+            add_test(NAME benchmark.thread_start_failure
+                COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/benchmark_start_failure.py
+                        $<TARGET_FILE:ob_latency> $<TARGET_FILE:ob_fail_thread>)
+            set_tests_properties(benchmark.thread_start_failure PROPERTIES TIMEOUT 30)
+        endif()
     endif()
 endif()
 
