@@ -280,4 +280,20 @@ TEST(Strategy, EntryLatencyQueuePositionAndFees) {
     EXPECT_EQ(strategy.result().fills, 1U);
 }
 
+TEST(Strategy, QuotesEitherSideAtTheExactImbalanceThreshold) {
+    for (const auto side : {Side::buy, Side::sell}) {
+        SCOPED_TRACE(static_cast<int>(side));
+        Book book(Layout::tree, small);
+        Strategy strategy({.symbol = 1, .latency_ns = 0, .threshold = 0.8});
+        strategy.before({.symbol = 1, .type = 'H', .code = 'T'}, book);
+        strategy.before({.type = 'S', .code = 'Q'}, book);
+        ASSERT_EQ(book.add(1, Side::buy, 1, 100, side == Side::buy ? 16U : 4U), Status::ok);
+        ASSERT_EQ(book.add(1, Side::sell, 2, 102, side == Side::sell ? 16U : 4U), Status::ok);
+        strategy.after({.symbol = 1, .action = Action::add}, book);
+        strategy.before({.timestamp = 1}, book);
+        EXPECT_EQ(strategy.result().orders, 1U);
+        EXPECT_EQ(strategy.ahead(), 16U);
+    }
+}
+
 } // namespace

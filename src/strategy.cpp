@@ -89,11 +89,11 @@ void Strategy::after(const Event& event, const Book& book) noexcept {
     std::optional<Target> target;
     if (bid && ask && bid->price < ask->price) {
         result_.mark = (static_cast<double>(bid->price) + ask->price) / 20'000.0;
-        const auto imbalance = static_cast<double>(bid->quantity) /
-                               static_cast<double>(bid->quantity + ask->quantity);
-        if (imbalance >= config_.threshold && result_.inventory < config_.max_inventory) {
+        const auto total = static_cast<double>(bid->quantity + ask->quantity);
+        if (static_cast<double>(bid->quantity) / total >= config_.threshold &&
+            result_.inventory < config_.max_inventory) {
             target = Target{Side::buy, bid->price};
-        } else if (imbalance <= 1 - config_.threshold &&
+        } else if (static_cast<double>(ask->quantity) / total >= config_.threshold &&
                    result_.inventory > -static_cast<std::int64_t>(config_.max_inventory)) {
             target = Target{Side::sell, ask->price};
         }
