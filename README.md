@@ -2,7 +2,7 @@
 
 A C++20 project for trading-systems engineers that reconstructs Nasdaq’s displayed order book from TotalView-ITCH 5.0. It compares two allocation-free price indexes, runs a price-time matcher, and simulates passive fills with queue position, latency, and fees.
 
-![Recorded CLI demo showing matching Nasdaq ITCH checkpoints and price-time fills](docs/media/demo.gif)
+![Recorded CLI demo showing matching synthetic ITCH checkpoints and price-time fills](docs/media/demo.gif)
 
 ## Run it
 
@@ -27,6 +27,7 @@ A span-based decoder feeds a single book owner directly or through a lock-free S
 ## Measured results
 
 - **268,744,780 frames** from one real Nasdaq day. Both books matched an independent Python model at all **17 checkpoints**.
+- **292 ns p99** for parse plus AVL update at 4,096 resting price levels versus **583 ns** for the sorted array, measured on an M5 Max.
 - The AAPL imbalance strategy lost **$753.94 after fees** on that session, marking the remaining position at midpoint.
 
 [Benchmark latencies, hardware, and backtest assumptions](docs/RESULTS.md)

@@ -15,33 +15,33 @@ The inline AVL book, threaded array book, and independent Python model matched a
 | Market hours end | 265,920,782 | 1,758,807 | 724,322 | `98d0484c13efcda8` |
 | Final | 268,744,780 | 0 | 0 | `cbf29ce484222325` |
 
-The inline AVL replay with AAPL strategy, gzip, and checkpoint output took **57.71 s** in the first full run with an expanded pool. The threaded array run with the same strategy and checkpoint settings took **196.67 s**. Both macOS affinity requests in the threaded run failed. These runs used different replay topologies and pool settings. The isolated comparison below times the two books with identical input and no worker hop.
+The replay comparison uses gzip input and writes checkpoints for both layouts. Inline AVL and threaded array use different execution topologies, so the timed in-memory benchmark below is the controlled layout comparison.
 
 ## Parser, book and queue
 
-Google Benchmark reports the median throughput of five CPU-time repetitions. The in-memory mix cycles through `A E X U D F D` against one symbol and uses randomized price changes across the resting levels. Parser-only throughput on this mix was **253.48 million frames/s**. Grouping the same frames by type yielded **195.33 million frames/s** in the dispatch control. Shuffling them yielded **93.33 million frames/s**. This is consistent with a dispatch predictability cost. The grouped and shuffled runs also change instruction locality.
+Google Benchmark reports the median throughput of five CPU-time repetitions. The in-memory mix cycles through `A E X U D F D` against one symbol and uses randomized price changes across the resting levels. Parser-only throughput on this mix was **187.40 million frames/s**. Grouping the same frames by type yielded **188.05 million frames/s** in the dispatch control. Shuffling them yielded **94.35 million frames/s**. This is consistent with a dispatch predictability cost. The grouped and shuffled runs also change instruction locality.
 
 Single-message latency measured 700,000 warmed operations per row. It includes the two clock reads and excludes gzip, I/O, snapshots, and handoff. Nearest-rank p50/p99/p99.9 for a back-to-back clock pair were **0/42/42 ns**. That quantization limits how finely you can compare fast medians.
 
 | Resting price levels | Layout | Million frames/s | p50 ns | p99 ns | p99.9 ns |
 |---:|---|---:|---:|---:|---:|
-| 32 | Array | 27.11 | 42 | 167 | 209 |
-| 32 | AVL | 28.90 | 42 | 125 | 209 |
-| 512 | Array | 14.32 | 42 | 250 | 375 |
-| 512 | AVL | 16.92 | 42 | 209 | 292 |
-| 4,096 | Array | 6.66 | 83 | 708 | 833 |
-| 4,096 | AVL | 11.23 | 42 | 334 | 417 |
+| 32 | Array | 28.77 | 42 | 166 | 167 |
+| 32 | AVL | 32.89 | 42 | 125 | 209 |
+| 512 | Array | 14.36 | 42 | 209 | 292 |
+| 512 | AVL | 18.41 | 42 | 208 | 250 |
+| 4,096 | Array | 6.69 | 83 | 583 | 750 |
+| 4,096 | AVL | 12.19 | 42 | 292 | 417 |
 
-The AVL gained the most at depth 4,096, where moving array indices was expensive. Instruments Time Profiler sampled **4,812** stacks inside the deep-array benchmark, with **2,935** leaves in `_platform_memmove`. The recording ended before the deep AVL case. Instruments also produced a CPU Counters trace of the dispatch benchmark. Per-layout cache-miss rates and a matched branch-miss comparison are not yet measured.
+At 4,096 levels the AVL processed about 1.8× as many frames per second and cut p99 from 583 ns to 292 ns. In separate Instruments Time Profiler captures of that workload, `_platform_memmove` was the leaf in **1,009 of 1,782** timed array stacks, while AVL balancing was the leaf in **902 of 2,026** tree stacks. These are sampled stacks under each benchmark function. Hardware branch-miss and cache-miss counts are still open.
 
 The queue hop timed delivery of a normalized event from immediately before enqueue to immediately after dequeue. An acknowledgement kept the queue at one message in flight. Each row used 250,000 samples after warm-up, without affinity hints.
 
 | Ring cursor layout | p50 ns | p99 ns | p99.9 ns |
 |---|---:|---:|---:|
-| Padded, separate lines | 125 | 583 | 584 |
-| Packed, same line | 125 | 583 | 584 |
+| Padded, separate lines | 208 | 500 | 584 |
+| Packed, same line | 417 | 542 | 625 |
 
-Both layouts landed in the same clock buckets in this test. Exact pinning and topology effects are not yet measured.
+The padded cursor had a lower median in this run. The M5 Max figures include scheduling and clock costs. Linux affinity succeeded inside Colima, while dedicated-core topology remains a bare-metal experiment.
 
 ## AAPL imbalance backtest
 
@@ -62,30 +62,32 @@ The strategy lost money before fees. The result marks the remaining short positi
 
 ## Local verification
 
-The table compares a fresh Release build of the first pass with the expanded suite on the same Apple M5 Max. Counts are CTest entries, with each parameterized book layout counted separately. The original CLI entry already ran several checks in one Python process.
+CTest counts each parameterized layout separately. The Linux run used Ubuntu 24.04 arm64 and GCC 13 in the local Colima VM.
 
-| Suite | First pass | Second pass |
-|---|---:|---:|
-| C++ unit, model, and allocation tests | 14 | 26 |
-| CLI integration entries | 1 | 6 |
-| Total passing | **15** | **32** |
+| Suite | First pass | Second pass | Third pass |
+|---|---:|---:|---:|
+| C++ unit, model, and allocation tests | 14 | 26 | 29 |
+| CLI and script integration entries | 1 | 6 | 9 |
+| Default runner total | **15** | **32** | **38** |
+| Benchmark-enabled runner total | | | **39** |
 
-- All **32** entries passed with Apple Clang 21 and GCC 16 in Release and with Apple Clang ASan/UBSan and ThreadSanitizer. The four seeded book workloads per layout checked **16,000** mutations in total. The CLI suite used synthetic captures, including a 4,000-step generated session.
-- LLVM reported **95.76% line** and **86.22% branch** coverage in `src/` and `include/ob/` across the test binary and both CLIs, up from the first pass's **94.13%** and **80.06%**. The merged report warned about nine missing zero-hash records for inline definitions shared across binaries. These percentages are the totals LLVM reported for the mapped code.
-- The counting allocator recorded **zero** calls to global `operator new` during each layout's parser, ring, book, and matching loop.
-- Homebrew Clang 23.1.7 libFuzzer completed **100,000** executions of the strengthened cursor and event checks with ASan and UBSan, seed 7331, and a 2,048-byte size limit. The first pass ran **1,000,000** executions with the original checks. Neither run reported a crash.
-- After fixing the sell threshold comparison, inline AVL replay of the December 30 capture matched the retained Python checkpoint CSV byte for byte. The AAPL backtest produced the same figures shown above.
-- Ruff, mypy, ShellCheck and actionlint passed locally. Hosted runners and the Linux pinning measurements remain in [NEXT_STEPS.md](NEXT_STEPS.md).
+- The macOS Release, ASan/UBSan and ThreadSanitizer runs each passed **38** tests. Release with benchmarks enabled passed **39** on both macOS and Ubuntu. The fresh-clone demo and suite passed from a temporary clone with no custom environment variables.
+- LLVM reported **95.68% line** and **87.71% branch** coverage for mapped project C++ in `src/` and `include/ob/`. The merged report warned about **10** functions with mismatched records across binaries.
+- The counting allocator recorded **zero** calls to global `operator new` in the warmed parser, ring, book and matching loops for each layout.
+- Homebrew Clang 23.1.7 libFuzzer with ASan and UBSan completed **1,000,000** executions with seed 7331 and a 2,048-byte size limit, without a crash.
+- Ruff, mypy, ShellCheck and actionlint passed locally.
 
-Reproduce the primary measurements with `./scripts/verify_day.sh`, `./scripts/measure.sh`, and the AAPL replay command in the [README](../README.md).
+Run `./scripts/verify_day.sh` to compare the full day. For benchmarks, run `./scripts/test.sh build/release -DOB_BENCHMARKS=ON` and `./scripts/measure.sh`. [Fuzzer reproduction](REVIEW_GUIDE.md#run-the-parser-fuzzer)
 
-A macOS profile of the deep workloads can be reproduced from a Release build with Instruments.
+Capture both deep price-index profiles with Instruments from the same release build.
 
 ```sh
-xctrace record --template 'Time Profiler' --time-limit 6s \
-  --output "$PWD/data/profile-recheck.trace" --launch -- "$PWD/build/release/ob_benchmark" \
-  '--benchmark_filter=parse_apply.*4096' --benchmark_min_time=4s
-xctrace export --input data/profile-recheck.trace \
-  --xpath '/trace-toc/run[@number="1"]/data/table[@schema="time-profile"]' \
-  --output data/profile-recheck.xml
+for layout in array tree; do
+  xcrun xctrace record --template 'Time Profiler' --time-limit 6s \
+    --output "$PWD/data/profile-$layout.trace" --launch -- "$PWD/build/release/ob_benchmark" \
+    "--benchmark_filter=parse_apply<Layout::$layout>/4096$" --benchmark_min_time=6s
+  xcrun xctrace export --input "data/profile-$layout.trace" \
+    --xpath '/trace-toc/run[@number="1"]/data/table[@schema="time-profile"]' \
+    --output "data/profile-$layout.xml"
+done
 ```
