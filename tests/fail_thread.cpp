@@ -1,10 +1,14 @@
+#include <atomic>
 #include <cerrno>
 #include <pthread.h>
 
 namespace {
 
-int unavailable(pthread_t*, const pthread_attr_t*, void* (*)(void*), void*) noexcept {
-    return EAGAIN;
+int fail_second_launch(pthread_t* thread, const pthread_attr_t* attributes,
+                       void* (*start)(void*), void* argument) noexcept {
+    static std::atomic<unsigned> launches{};
+    if (launches.fetch_add(1, std::memory_order_relaxed) == 1) return EAGAIN;
+    return pthread_create(thread, attributes, start, argument);
 }
 
 // Test-only dyld interposer. The benchmark must handle a failed thread launch.
@@ -12,6 +16,6 @@ int unavailable(pthread_t*, const pthread_attr_t*, void* (*)(void*), void*) noex
 const struct {
     decltype(&pthread_create) replacement;
     decltype(&pthread_create) original;
-} thread_override{unavailable, pthread_create};
+} thread_override{fail_second_launch, pthread_create};
 
 } // namespace
