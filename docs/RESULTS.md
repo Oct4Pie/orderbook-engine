@@ -62,10 +62,19 @@ The strategy lost money before fees. The result marks the remaining short positi
 
 ## Local verification
 
-- All **15 tests** passed in Release with Apple Clang and GCC 16, and in the Apple Clang ASan/UBSan and ThreadSanitizer builds.
+The table compares a fresh Release build of the first pass with the expanded suite on the same Apple M5 Max. Counts are CTest entries, with each parameterized book layout counted separately. The original CLI entry already ran several checks in one Python process.
+
+| Suite | First pass | Second pass |
+|---|---:|---:|
+| C++ unit, model, and allocation tests | 14 | 26 |
+| CLI integration entries | 1 | 6 |
+| Total passing | **15** | **32** |
+
+- All **32** entries passed with Apple Clang 21 and GCC 16 in Release and with Apple Clang ASan/UBSan and ThreadSanitizer. The four seeded book workloads per layout checked **16,000** mutations in total. The CLI suite used synthetic captures, including a 4,000-step generated session.
+- LLVM reported **95.76% line** and **86.22% branch** coverage in `src/` and `include/ob/` across the test binary and both CLIs, up from the first pass's **94.13%** and **80.06%**. The merged report warned about nine missing zero-hash records for inline definitions shared across binaries. These percentages are the totals LLVM reported for the mapped code.
 - The counting allocator recorded **zero** calls to global `operator new` during each layout's parser, ring, book, and matching loop.
-- Homebrew Clang 23.1.7 libFuzzer ran **1,000,000** seeded and mutated framed and bare ITCH inputs with ASan and UBSan and reported no crash.
-- An LLVM coverage run of the same tests measured **94.13% line** and **80.06% branch** coverage across the engine headers and sources represented in the test and CLI binaries.
+- Homebrew Clang 23.1.7 libFuzzer completed **100,000** executions of the strengthened cursor and event checks with ASan and UBSan, seed 7331, and a 2,048-byte size limit. The first pass ran **1,000,000** executions with the original checks. Neither run reported a crash.
+- After fixing the sell threshold comparison, inline AVL replay of the December 30 capture matched the retained Python checkpoint CSV byte for byte. The AAPL backtest produced the same figures shown above.
 - Ruff, mypy, ShellCheck and actionlint passed locally. Hosted runners and the Linux pinning measurements remain in [NEXT_STEPS.md](NEXT_STEPS.md).
 
 Reproduce the primary measurements with `./scripts/verify_day.sh`, `./scripts/measure.sh`, and the AAPL replay command in the [README](../README.md).

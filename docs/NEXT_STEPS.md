@@ -39,6 +39,12 @@ Try cost and latency sensitivity across sessions before tuning the strategy. A m
 
 ## Hosted CI and live transport
 
-The workflow is checked locally. Hosted Linux/macOS runners are not yet measured. From an authorized checkout with Actions enabled, trigger the **CI** workflow via `workflow_dispatch` or run the same commands in [the workflow](../.github/workflows/ci.yml) locally. The release job builds the benchmarks and runs the synthetic checks without retrieving the public day.
+Hosted Linux/macOS runs of the updated workflow are not yet measured. From an authorized checkout with Actions enabled, trigger the **CI** workflow via `workflow_dispatch`. The following commands run the release job's tests and benchmark smoke checks locally.
+
+```sh
+./scripts/test.sh build/release -DOB_BENCHMARKS=ON
+build/release/ob_benchmark --benchmark_min_time=0.01s
+build/release/ob_latency
+```
 
 A live transport adapter would supply exchange sequence numbers and session identity to `SequenceGate`, recover gaps before mutating the book, and track resets. The integration suite currently covers the local BinaryFILE entry points. CME MDP 3.0 is an optional future adapter.

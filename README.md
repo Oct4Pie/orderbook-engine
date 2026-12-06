@@ -2,9 +2,17 @@
 
 A C++20 NASDAQ TotalView-ITCH 5.0 replay engine, two preallocated FIFO order books, a standalone matcher, and a queue-position backtest. The books share storage and differ in how they index prices, so their benchmark measures the effect of that choice.
 
-## Run the demo
+## Run the tests
 
-From the repository root, with a C++20 compiler, CMake 3.24+, Ninja, zlib development files, and Python 3.10 or newer:
+Install a C++20 compiler, CMake 3.24+, Ninja, zlib development files, and Python 3.10 or newer. Run this from the repository root.
+
+```sh
+./scripts/test.sh
+```
+
+This builds and runs the C++ and CLI suites using the same entry point as CI. CMake fetches checksum-pinned GoogleTest on the first build. The suite generates its own captures and needs no services or environment variables. See the [review guide](docs/REVIEW_GUIDE.md#tests) for coverage and limits.
+
+## Run the demo
 
 ```sh
 ./scripts/demo.sh
