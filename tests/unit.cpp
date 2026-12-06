@@ -237,10 +237,80 @@ TEST_P(LayoutTest, MatchTypesSelfTradeAndPriceTime) {
     EXPECT_EQ(count, 4U);
 }
 
+TEST_P(LayoutTest, ForeignCancelAndDuplicateSubmitPreserveMakerAndPriority) {
+    Matcher engine(GetParam(), small);
+    std::array<Trade, 2> trades{};
+    std::size_t count = 0;
+    const auto emit = [&](const Trade& trade) noexcept {
+        if (count < trades.size()) trades[count] = trade;
+        ++count;
+    };
+    ASSERT_EQ(engine.submit({1, 10, 100, 5, Side::buy, Kind::limit}, emit).outcome, Outcome::resting);
+    ASSERT_EQ(engine.submit({2, 20, 100, 7, Side::buy, Kind::limit}, emit).outcome, Outcome::resting);
+    for (int retry = 0; retry < 2; ++retry) {
+        EXPECT_EQ(engine.cancel(1, 20), Status::invalid);
+        EXPECT_EQ(engine.submit({1, 20, 100, 5, Side::sell, Kind::ioc}, emit).outcome, Outcome::rejected);
+    }
+    EXPECT_EQ(count, 0U);
+    const auto result = engine.submit({3, 30, 100, 8, Side::sell, Kind::fok}, emit);
+    EXPECT_EQ(result.outcome, Outcome::filled);
+    EXPECT_EQ(result.filled, 8U);
+    EXPECT_EQ(result.remaining, 0U);
+    ASSERT_EQ(count, 2U);
+    EXPECT_EQ(trades[0].maker, 1U);
+    EXPECT_EQ(trades[0].quantity, 5U);
+    EXPECT_EQ(trades[1].maker, 2U);
+    EXPECT_EQ(trades[1].quantity, 3U);
+    EXPECT_EQ(engine.cancel(1, 10), Status::missing);
+    EXPECT_EQ(engine.cancel(2, 20), Status::ok);
+    EXPECT_EQ(engine.cancel(2, 20), Status::missing);
+    EXPECT_EQ(engine.book().size(), 0U);
+}
+
+TEST_P(LayoutTest, FullOrderPoolRecoversAfterCancel) {
+    Matcher engine(GetParam(), {1, 2, 1, 2});
+    unsigned fills = 0;
+    const auto emit = [&](const Trade&) noexcept { ++fills; };
+    ASSERT_EQ(engine.submit({1, 10, 90, 5, Side::buy, Kind::limit}, emit).outcome, Outcome::resting);
+    const Command retry{2, 20, 100, 7, Side::sell, Kind::limit};
+    const auto result = engine.submit(retry, emit);
+    EXPECT_EQ(result.outcome, Outcome::capacity);
+    EXPECT_EQ(result.filled, 0U);
+    EXPECT_EQ(result.remaining, 7U);
+    EXPECT_EQ(engine.book().find(2), nullptr);
+    ASSERT_EQ(engine.cancel(1, 10), Status::ok);
+    EXPECT_EQ(engine.submit(retry, emit).outcome, Outcome::resting);
+    EXPECT_EQ(engine.book().best(0, Side::sell)->quantity, 7U);
+    EXPECT_EQ(fills, 0U);
+}
+
 INSTANTIATE_TEST_SUITE_P(BothBooks, LayoutTest, testing::Values(Layout::array, Layout::tree),
                          [](const testing::TestParamInfo<Layout>& parameter) {
                              return parameter.param == Layout::array ? "Array" : "Tree";
                          });
+
+TEST(Match, PartialLimitFillStandsWhenArrayLaneCannotRestRemainder) {
+    Matcher engine(Layout::array, {4, 4, 1, 1});
+    Trade trade{};
+    unsigned count = 0;
+    const auto emit = [&](const Trade& fill) noexcept { trade = fill; ++count; };
+    ASSERT_EQ(engine.submit({1, 10, 90, 2, Side::buy, Kind::limit}, emit).outcome, Outcome::resting);
+    ASSERT_EQ(engine.submit({2, 20, 100, 3, Side::sell, Kind::limit}, emit).outcome, Outcome::resting);
+    const auto result = engine.submit({3, 30, 110, 5, Side::buy, Kind::limit}, emit);
+    EXPECT_EQ(result.outcome, Outcome::capacity);
+    EXPECT_EQ(result.filled, 3U);
+    EXPECT_EQ(result.remaining, 2U);
+    ASSERT_EQ(count, 1U);
+    EXPECT_EQ(trade.maker, 2U);
+    EXPECT_EQ(trade.taker, 3U);
+    EXPECT_EQ(trade.price, 100U);
+    EXPECT_EQ(trade.quantity, 3U);
+    EXPECT_EQ(engine.book().find(2), nullptr);
+    EXPECT_EQ(engine.book().find(3), nullptr);
+    ASSERT_NE(engine.book().best(0, Side::buy), nullptr);
+    EXPECT_EQ(engine.book().best(0, Side::buy)->price, 90U);
+    EXPECT_EQ(engine.book().best(0, Side::buy)->quantity, 2U);
+}
 
 TEST(Strategy, EntryLatencyQueuePositionAndFees) {
     Book book(Layout::tree, small);
@@ -294,6 +364,98 @@ TEST(Strategy, QuotesEitherSideAtTheExactImbalanceThreshold) {
         EXPECT_EQ(strategy.result().orders, 1U);
         EXPECT_EQ(strategy.ahead(), 16U);
     }
+}
+
+class StrategyTimeline : public testing::Test {
+protected:
+    Book book{Layout::tree, small};
+    Strategy strategy{{.symbol = 1, .latency_ns = 10, .order_size = 10,
+                       .max_inventory = 12, .threshold = 0.6, .fee_per_share = 0.01}};
+
+    void step(const Event& event) {
+        strategy.before(event, book);
+        ASSERT_EQ(book.apply(event), Status::ok);
+        strategy.after(event, book);
+    }
+
+    void open_with_sell_imbalance() {
+        step({.symbol = 1, .type = 'H', .code = 'T'});
+        step({.type = 'S', .code = 'Q'});
+        step({.timestamp = 1, .id = 40, .price = 999'800, .quantity = 10, .symbol = 1,
+              .side = Side::buy, .action = Action::add});
+        step({.timestamp = 2, .id = 90, .price = 1'000'000, .quantity = 50, .symbol = 1,
+              .side = Side::sell, .action = Action::add});
+    }
+};
+
+TEST_F(StrategyTimeline, ReplacementRequeuesAheadOrderAndShortFillsStopAtInventoryLimit) {
+    ASSERT_NO_FATAL_FAILURE(open_with_sell_imbalance());
+    step({.timestamp = 12, .id = 90, .replacement = 3, .price = 1'000'000, .quantity = 50,
+          .symbol = 1, .action = Action::replace, .type = 'U'});
+    ASSERT_EQ(strategy.result().orders, 1U);
+    EXPECT_EQ(strategy.ahead(), 0U);
+    step({.timestamp = 13, .id = 3, .quantity = 10, .symbol = 1, .action = Action::execute, .type = 'E'});
+    ASSERT_EQ(strategy.result().inventory, -10);
+    step({.timestamp = 23, .id = 90, .price = 1'000'000, .quantity = 50, .symbol = 1,
+          .side = Side::sell, .action = Action::add});
+    EXPECT_EQ(strategy.ahead(), 40U);
+    step({.timestamp = 24, .id = 3, .quantity = 40, .symbol = 1, .action = Action::execute, .type = 'C'});
+    EXPECT_EQ(strategy.ahead(), 0U);
+    EXPECT_EQ(strategy.result().shares, 10U);
+    step({.timestamp = 25, .id = 90, .quantity = 8, .symbol = 1, .action = Action::execute, .type = 'E'});
+    EXPECT_EQ(strategy.result().inventory, -12);
+    EXPECT_EQ(strategy.result().fills, 2U);
+    EXPECT_EQ(strategy.result().shares, 12U);
+    EXPECT_DOUBLE_EQ(strategy.result().cash, 1200.0);
+    EXPECT_DOUBLE_EQ(strategy.result().fees, 0.12);
+    step({.timestamp = 36});
+    EXPECT_EQ(strategy.result().orders, 2U);
+}
+
+TEST_F(StrategyTimeline, CancelLatencyAndMarketCloseKeepTheirEventBoundaries) {
+    ASSERT_NO_FATAL_FAILURE(open_with_sell_imbalance());
+    step({.timestamp = 12, .id = 2, .price = 1'000'000, .quantity = 10, .symbol = 1,
+          .side = Side::sell, .action = Action::add});
+    step({.timestamp = 13, .id = 4, .price = 999'800, .quantity = 50, .symbol = 1,
+          .side = Side::buy, .action = Action::add}); // Balanced touch requests cancel due at 23.
+    step({.timestamp = 14, .id = 90, .symbol = 1, .action = Action::remove});
+    step({.timestamp = 22, .id = 2, .quantity = 2, .symbol = 1, .action = Action::execute, .type = 'E'});
+    EXPECT_EQ(strategy.result().shares, 2U);
+    step({.timestamp = 23, .id = 2, .quantity = 2, .symbol = 1, .action = Action::execute, .type = 'E'});
+    EXPECT_EQ(strategy.result().shares, 2U);
+    ASSERT_DOUBLE_EQ(strategy.result().mark, 99.99);
+    step({.timestamp = 33, .type = 'S', .code = 'M'});
+    step({.timestamp = 34, .id = 5, .price = 999'900, .quantity = 5, .symbol = 1,
+          .side = Side::buy, .action = Action::add});
+    EXPECT_EQ(strategy.result().orders, 1U);
+    EXPECT_DOUBLE_EQ(strategy.result().mark, 99.99);
+}
+
+TEST_F(StrategyTimeline, PendingQuoteCannotLandOnACrossedTouch) {
+    ASSERT_NO_FATAL_FAILURE(open_with_sell_imbalance());
+    step({.timestamp = 11, .id = 5, .price = 1'000'000, .quantity = 12, .symbol = 1,
+          .side = Side::buy, .action = Action::add});
+    step({.timestamp = 12});
+    EXPECT_EQ(strategy.result().orders, 0U);
+    EXPECT_DOUBLE_EQ(strategy.result().mark, 99.99);
+    step({.timestamp = 13, .id = 5, .symbol = 1, .action = Action::remove});
+    step({.timestamp = 22});
+    EXPECT_EQ(strategy.result().orders, 0U);
+    step({.timestamp = 23});
+    EXPECT_EQ(strategy.result().orders, 1U);
+    EXPECT_EQ(strategy.ahead(), 50U);
+}
+
+TEST_F(StrategyTimeline, OperationalHaltDiscardsPendingQuoteEvenAtAcknowledgementTime) {
+    ASSERT_NO_FATAL_FAILURE(open_with_sell_imbalance());
+    step({.timestamp = 12, .symbol = 1, .type = 'h', .code = 'H'});
+    EXPECT_EQ(strategy.result().orders, 0U);
+    step({.timestamp = 13, .symbol = 1, .type = 'h', .code = 'T'});
+    EXPECT_EQ(strategy.result().orders, 0U);
+    step({.timestamp = 14, .id = 90, .quantity = 1, .symbol = 1, .action = Action::cancel});
+    step({.timestamp = 24});
+    EXPECT_EQ(strategy.result().orders, 1U);
+    EXPECT_EQ(strategy.ahead(), 49U);
 }
 
 } // namespace

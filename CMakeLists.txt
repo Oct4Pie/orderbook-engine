@@ -36,13 +36,17 @@ if(BUILD_TESTING)
         URL https://codeload.github.com/google/googletest/tar.gz/refs/tags/v1.15.2
         URL_HASH SHA256=7b42b4d6ed48810c5362c265a17faebe90dc2373c885e5216439d37927f02926)
     FetchContent_MakeAvailable(googletest)
-    add_executable(ob_tests tests/unit.cpp tests/allocation.cpp)
+    add_executable(ob_tests tests/unit.cpp tests/book_model.cpp tests/allocation.cpp)
     target_link_libraries(ob_tests PRIVATE orderbook GTest::gtest_main Threads::Threads)
     include(GoogleTest)
-    gtest_discover_tests(ob_tests DISCOVERY_MODE PRE_TEST)
-    add_test(NAME integration
-        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration.py
-                $<TARGET_FILE:itch_replay> $<TARGET_FILE:match_log>)
+    gtest_discover_tests(ob_tests DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 30)
+    foreach(case IN ITEMS replay_oracle replay_boundaries replay_failures threaded_shutdown
+                          match_determinism malformed_commands)
+        add_test(NAME integration.${case}
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration.py
+                    $<TARGET_FILE:itch_replay> $<TARGET_FILE:match_log> ${case})
+        set_tests_properties(integration.${case} PROPERTIES TIMEOUT 60)
+    endforeach()
 endif()
 
 if(OB_BENCHMARKS)
