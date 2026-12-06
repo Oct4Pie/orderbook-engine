@@ -28,12 +28,8 @@ jobs:
           ruff check scripts tests
           mypy --strict scripts tests/integration.py
           shellcheck scripts/*.sh
-      - name: Configure
-        run: cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release
-      - name: Compile with strict warnings
-        run: cmake --build build/release --parallel
       - name: Unit and integration tests
-        run: ctest --test-dir build/release --output-on-failure
+        run: ./scripts/test.sh build/release -DOB_BENCHMARKS=ON
       - name: Smoke-test benchmarks
         run: |
           build/release/ob_benchmark --benchmark_min_time=0.01s
@@ -48,13 +44,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - name: Build with Clang sanitizers and libFuzzer
+      - name: Unit and integration tests with Clang sanitizers
         run: |
-          cmake -S . -B build/sanitize -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-            -DCMAKE_CXX_COMPILER=clang++ -DOB_SANITIZE=ON -DOB_FUZZ=ON -DOB_BENCHMARKS=OFF
-          cmake --build build/sanitize --parallel
-      - name: Sanitized tests
-        run: ctest --test-dir build/sanitize --output-on-failure
+          ./scripts/test.sh build/sanitize -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_CXX_COMPILER=clang++ -DOB_SANITIZE=ON -DOB_FUZZ=ON
       - name: Exercise malformed ITCH input
         run: |
           python scripts/fuzz_corpus.py build/corpus

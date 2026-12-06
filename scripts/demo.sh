@@ -2,9 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 build_dir=${1:-build/release}
-cmake -S . -B "$build_dir" -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build "$build_dir" --parallel
-ctest --test-dir "$build_dir" --output-on-failure
+./scripts/test.sh "$build_dir" -DOB_BENCHMARKS=ON
 mkdir -p data
 python3 scripts/generate.py data/demo.itch
 python3 scripts/reference.py data/demo.itch --require-day --checkpoint 5000 > data/demo-reference.csv
