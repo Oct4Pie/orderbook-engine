@@ -82,6 +82,7 @@ int main(int argc, char** argv) {
         }
         const auto final = snapshot(matcher.book());
         std::cout << "final," << final.orders << ',' << final.levels << ',' << std::hex << final.hash << '\n';
+        if (!std::cout.flush()) throw std::runtime_error("failed to write matching output");
     } catch (const std::exception& error) {
         std::cerr << "line " << line_number << " " << error.what() << '\n';
         return 1;

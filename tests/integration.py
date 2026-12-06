@@ -1,6 +1,7 @@
 """Exercise the real replay and matching binaries with generated and hand-built inputs."""
 
 import gzip
+import os
 import struct
 import subprocess
 import sys
@@ -155,6 +156,22 @@ def malformed_commands(work: Path) -> None:
     assert run(MATCH, str(log)).stdout.startswith("order,1,1,0,7\n")
 
 
+def output_failures(work: Path) -> None:
+    sample = synthetic(work)
+    for command, reason in (
+        ((MATCH, str(ROOT / "examples/orders.log.txt")), "failed to write matching output"),
+        ((ITCH, str(sample), *CAPACITY), "failed to write checkpoint"),
+        ((ITCH, str(sample), *CAPACITY, "--threaded"), "failed to write checkpoint"),
+    ):
+        reader, writer = os.pipe()
+        os.close(reader)
+        with os.fdopen(writer, "wb") as output:
+            # Inherit Python's ignored SIGPIPE so the CLI has to report the failed write.
+            result = subprocess.run(command, stdout=output, stderr=subprocess.PIPE, text=True,
+                                    restore_signals=False, timeout=20)
+        assert result.returncode == 1 and reason in result.stderr, result
+
+
 def main() -> None:
     cases = {
         "replay_oracle": replay_oracle,
@@ -163,6 +180,7 @@ def main() -> None:
         "threaded_shutdown": threaded_shutdown,
         "match_determinism": match_determinism,
         "malformed_commands": malformed_commands,
+        "output_failures": output_failures,
     }
     with tempfile.TemporaryDirectory(prefix="case-", dir=Path.cwd()) as work:
         cases[CASE](Path(work))

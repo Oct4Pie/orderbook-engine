@@ -186,6 +186,7 @@ private:
         const auto state = snapshot(book_);
         std::cout << code << ',' << sequence << ',' << state.orders << ',' << state.levels
                   << ',' << std::hex << state.hash << std::dec << std::endl;
+        if (!std::cout) throw std::runtime_error("failed to write checkpoint");
     }
 
     const Options& options_;
