@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Generate a reproducible multi-symbol, valid synthetic ITCH session."""
 
 import argparse
 import random
@@ -38,7 +37,9 @@ def generate(stream: BinaryIO, steps: int, seed: int) -> None:
     def frame(kind: bytes, symbol: int, body: bytes) -> None:
         nonlocal clock
         clock += 100_000
-        header = struct.pack(">cHH", kind, symbol, clock & 65535) + clock.to_bytes(6, "big")
+        header = struct.pack(">cHH", kind, symbol, clock & 65535) + clock.to_bytes(
+            6, "big"
+        )
         stream.write(struct.pack(">H", len(header) + len(body)) + header + body)
 
     def stock(symbol: int) -> bytes:
@@ -47,9 +48,15 @@ def generate(stream: BinaryIO, steps: int, seed: int) -> None:
     def add(symbol: int, buy: bool, price: int, shares: int) -> int:
         nonlocal reference
         reference += 1
-        body = struct.pack(">QcI8sI", reference, b"B" if buy else b"S", shares, stock(symbol), price)
+        body = struct.pack(
+            ">QcI8sI", reference, b"B" if buy else b"S", shares, stock(symbol), price
+        )
         attributed = reference % 3 == 0
-        frame(b"F" if attributed else b"A", symbol, body + (b"DEMO" if attributed else b""))
+        frame(
+            b"F" if attributed else b"A",
+            symbol,
+            body + (b"DEMO" if attributed else b""),
+        )
         remember(reference, symbol, buy, price, shares)
         return reference
 

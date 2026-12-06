@@ -15,5 +15,7 @@ printf '\nSynthetic replay matched Python at %s checkpoints.\n' \
   "$(wc -l < data/demo-reference.csv | tr -d ' ')"
 printf 'event,frame,orders,price_levels,digest\n'
 awk -F, '$1 == "Q" || $1 == "F"' data/demo-engine.csv
-printf '\nMatching log (price-time fills and final digest)\n'
+printf '\nMatching log (prices are fixed-point x10^4)\n'
+printf '%s\n' 'trade,maker,taker,price,quantity' 'order,id,outcome,filled,remaining' \
+  'cancel,id,status' 'final,orders,price_levels,digest' ''
 "$build_dir/match_log" examples/orders.log.txt

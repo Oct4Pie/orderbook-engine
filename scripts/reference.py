@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Independent BinaryFILE replay using Python dicts and a stable price sort."""
 
 import argparse
 import gzip
@@ -7,11 +6,34 @@ import struct
 from pathlib import Path
 from typing import Protocol
 
-LENGTHS = {ord(tag): length for tag, length in {
-    "S": 12, "R": 39, "H": 25, "h": 21, "Y": 20, "L": 26, "V": 35, "W": 12,
-    "K": 28, "J": 35, "A": 36, "F": 40, "E": 31, "C": 36, "X": 23, "D": 19,
-    "U": 35, "P": 44, "Q": 40, "B": 19, "I": 50, "N": 20, "O": 48,
-}.items()}
+LENGTHS = {
+    ord(tag): length
+    for tag, length in {
+        "S": 12,
+        "R": 39,
+        "H": 25,
+        "h": 21,
+        "Y": 20,
+        "L": 26,
+        "V": 35,
+        "W": 12,
+        "K": 28,
+        "J": 35,
+        "A": 36,
+        "F": 40,
+        "E": 31,
+        "C": 36,
+        "X": 23,
+        "D": 19,
+        "U": 35,
+        "P": 44,
+        "Q": 40,
+        "B": 19,
+        "I": 50,
+        "N": 20,
+        "O": 48,
+    }.items()
+}
 U16 = struct.Struct(">H").unpack_from
 U64 = struct.Struct(">Q").unpack_from
 U32 = struct.Struct(">I").unpack_from
@@ -27,8 +49,7 @@ class Readable(Protocol):
 
 
 def checkpoint(active: Orders, label: str, sequence: int) -> None:
-    # Dict insertion order is queue arrival order, including after replacement.
-    # Stable sort groups price levels without disturbing FIFO within each level.
+    # Stable sort keeps dictionary arrival order within each price.
     def priority(item: tuple[int, tuple[int, bool, int, int]]) -> tuple[int, bool, int]:
         _, (symbol, sell, price, _) = item
         return symbol, sell, price if sell else -price
@@ -66,7 +87,9 @@ def replay(stream: Readable, interval: int, require_day: bool) -> None:
             sequence += 1
             kind = data[start_at] if length else 0
             if LENGTHS.get(kind) != length:
-                raise ValueError(f"invalid frame {sequence} type {kind} length {length}")
+                raise ValueError(
+                    f"invalid frame {sequence} type {kind} length {length}"
+                )
             body = start_at + 11
             if require_day and sequence == 1 and (kind != 83 or data[body] != ord("O")):
                 raise ValueError("capture must start with the full-day O event")
@@ -74,12 +97,19 @@ def replay(stream: Readable, interval: int, require_day: bool) -> None:
                 ref, side, quantity = ADD(data, body)
                 if ref in active or side not in (b"B", b"S") or not quantity:
                     raise ValueError(f"invalid addition at frame {sequence}")
-                active[ref] = (U16(data, start_at + 1)[0], side == b"S",
-                               U32(data, start_at + 32)[0], quantity)
+                active[ref] = (
+                    U16(data, start_at + 1)[0],
+                    side == b"S",
+                    U32(data, start_at + 32)[0],
+                    quantity,
+                )
             elif kind in (69, 67, 88):  # E, C, X
                 ref, quantity = REDUCE(data, body)
                 symbol, sell, price, old_quantity = active[ref]
-                if not 0 < quantity <= old_quantity or U16(data, start_at + 1)[0] != symbol:
+                if (
+                    not 0 < quantity <= old_quantity
+                    or U16(data, start_at + 1)[0] != symbol
+                ):
                     raise ValueError(f"invalid reduction at frame {sequence}")
                 if quantity == old_quantity:
                     del active[ref]
@@ -93,7 +123,11 @@ def replay(stream: Readable, interval: int, require_day: bool) -> None:
             elif kind == 85:  # U
                 old, new, quantity, price = REPLACE(data, body)
                 symbol, sell, _, _ = active[old]
-                if new in active or not quantity or U16(data, start_at + 1)[0] != symbol:
+                if (
+                    new in active
+                    or not quantity
+                    or U16(data, start_at + 1)[0] != symbol
+                ):
                     raise ValueError(f"invalid replacement at frame {sequence}")
                 del active[old]
                 active[new] = (symbol, sell, price, quantity)
@@ -104,7 +138,9 @@ def replay(stream: Readable, interval: int, require_day: bool) -> None:
                 if require_day:
                     day_events.append(code)
                     if not "OSQMEC".startswith("".join(day_events)):
-                        raise ValueError(f"unexpected full-day event at frame {sequence}")
+                        raise ValueError(
+                            f"unexpected full-day event at frame {sequence}"
+                        )
                 end_seen = code == "C"
                 checkpoint(active, code, sequence)
             elif interval and sequence % interval == 0:

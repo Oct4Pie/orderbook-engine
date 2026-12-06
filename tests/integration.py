@@ -1,5 +1,3 @@
-"""Exercise the real replay and matching binaries with generated and hand-built inputs."""
-
 import gzip
 import os
 import shutil
@@ -20,15 +18,25 @@ def run(*args: str) -> subprocess.CompletedProcess[str]:
 
 
 def fails(*args: str, reason: str) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run(args, check=False, capture_output=True, text=True, timeout=20)
+    result = subprocess.run(
+        args, check=False, capture_output=True, text=True, timeout=20
+    )
     assert result.returncode == 1 and reason in result.stderr, (args, result)
-    assert not any(line.startswith(("F,", "final,")) for line in result.stdout.splitlines()), result
+    assert not any(
+        line.startswith(("F,", "final,")) for line in result.stdout.splitlines()
+    ), result
     return result
 
 
 def synthetic(work: Path) -> Path:
     sample = work / "test.itch"
-    run(sys.executable, str(ROOT / "scripts/generate.py"), str(sample), "--steps", "4000")
+    run(
+        sys.executable,
+        str(ROOT / "scripts/generate.py"),
+        str(sample),
+        "--steps",
+        "4000",
+    )
     return sample
 
 
@@ -37,11 +45,22 @@ def replay_oracle(work: Path) -> None:
     compressed = sample.with_suffix(".gz")
     compressed.write_bytes(gzip.compress(sample.read_bytes()))
     flags = ("--checkpoint", "101", "--require-day")
-    expected = run(sys.executable, str(ROOT / "scripts/reference.py"), str(sample), *flags).stdout
+    expected = run(
+        sys.executable, str(ROOT / "scripts/reference.py"), str(sample), *flags
+    ).stdout
     for layout in ("--tree", "--array"):
         for path in (sample, compressed):
             for mode in MODES:
-                result = run(ITCH, str(path), layout, *flags, *CAPACITY, "--ticker", "TEST1", *mode)
+                result = run(
+                    ITCH,
+                    str(path),
+                    layout,
+                    *flags,
+                    *CAPACITY,
+                    "--ticker",
+                    "TEST1",
+                    *mode,
+                )
                 assert result.stdout == expected, (layout, path, mode)
                 assert "strategy orders=" in result.stderr
 
@@ -63,13 +82,19 @@ def replay_boundaries(work: Path) -> None:
     assert len(prefix) == 512 * 1024 - 1
     # The execution prints at 300, but the remaining order stays at price 100.
     execution = frame(b"C", struct.pack(">QIQcI", 9, 7, 1, b"Y", 300), 1)
-    raw = (prefix + execution + addition(2, 12) + frame(b"S", b"Q")
-           + frame(b"U", struct.pack(">QQII", 9, 1, 10, 100), 1)
-           + b"".join(frame(b"S", bytes([code])) for code in b"MEC"))
+    raw = (
+        prefix
+        + execution
+        + addition(2, 12)
+        + frame(b"S", b"Q")
+        + frame(b"U", struct.pack(">QQII", 9, 1, 10, 100), 1)
+        + b"".join(frame(b"S", bytes([code])) for code in b"MEC")
+    )
     sample.write_bytes(raw)
     flags = ("--checkpoint", "0", "--require-day")
-    expected = run(sys.executable, str(ROOT / "scripts/reference.py"), str(sample), *flags).stdout
-    # Separately split a frame inside two gzip members.
+    expected = run(
+        sys.executable, str(ROOT / "scripts/reference.py"), str(sample), *flags
+    ).stdout
     split = len(prefix) + 17
     compressed = work / "buffer.gz"
     compressed.write_bytes(gzip.compress(raw[:split]) + gzip.compress(raw[split:]))
@@ -87,7 +112,16 @@ def replay_failures(work: Path) -> None:
     for mode in MODES:
         corrupt.write_bytes(raw[:-1])
         fails(ITCH, str(corrupt), *CAPACITY, *mode, reason="truncated ITCH frame")
-        fails(ITCH, str(sample), "--orders", "1", "--levels", "8", *mode, reason="book error")
+        fails(
+            ITCH,
+            str(sample),
+            "--orders",
+            "1",
+            "--levels",
+            "8",
+            *mode,
+            reason="book error",
+        )
         corrupt.write_bytes(raw[:14])
         fails(ITCH, str(corrupt), *CAPACITY, *mode, "--require-day", reason="full-day")
         corrupt.write_bytes(raw + raw[:14])
@@ -98,9 +132,26 @@ def replay_failures(work: Path) -> None:
         crc = compressed[-8] ^ 1
         corrupt.write_bytes(compressed[:-8] + bytes([crc]) + compressed[-7:])
         fails(ITCH, str(corrupt), *CAPACITY, *mode, reason="gzip read failed")
-        fails(ITCH, str(sample), *CAPACITY, *mode, "--ticker", "NOPE", reason="ticker was not")
-        fails(ITCH, str(sample), *CAPACITY, *mode, "--ticker", "TEST1", "--fee", "1e308",
-              reason="strategy accounting overflow")
+        fails(
+            ITCH,
+            str(sample),
+            *CAPACITY,
+            *mode,
+            "--ticker",
+            "NOPE",
+            reason="ticker was not",
+        )
+        fails(
+            ITCH,
+            str(sample),
+            *CAPACITY,
+            *mode,
+            "--ticker",
+            "TEST1",
+            "--fee",
+            "1e308",
+            reason="strategy accounting overflow",
+        )
 
 
 def threaded_shutdown(work: Path) -> None:
@@ -112,11 +163,25 @@ def threaded_shutdown(work: Path) -> None:
     foreign_cancel = frame(b"X", struct.pack(">QI", 9, 1), 2)
     for layout in ("--tree", "--array"):
         sample.write_bytes(padding + add + foreign_cancel + padding)
-        fails(ITCH, str(sample), *CAPACITY, layout, "--threaded",
-              reason="book error 1 at frame 18002 type X id 9 locate 2")
+        fails(
+            ITCH,
+            str(sample),
+            *CAPACITY,
+            layout,
+            "--threaded",
+            reason="book error 1 at frame 18002 type X id 9 locate 2",
+        )
         sample.write_bytes(padding + add + b"\x00\x24A")
-        result = fails(ITCH, str(sample), *CAPACITY, layout, "--threaded", "--checkpoint", "18001",
-                       reason="truncated ITCH frame")
+        result = fails(
+            ITCH,
+            str(sample),
+            *CAPACITY,
+            layout,
+            "--threaded",
+            "--checkpoint",
+            "18001",
+            reason="truncated ITCH frame",
+        )
         assert result.stdout.startswith("P,18001,1,1,"), result
 
 
@@ -125,9 +190,16 @@ def day_events(work: Path) -> None:
     for codes in (b"OC", b"OSQMOC", b"SOQMEC", b"OSQEC"):
         sample.write_bytes(b"".join(frame(b"S", bytes([code])) for code in codes))
         for mode in MODES:
-            fails(ITCH, str(sample), *CAPACITY, *mode, "--require-day", reason="full-day")
-        fails(sys.executable, str(ROOT / "scripts/reference.py"), str(sample), "--require-day",
-              reason="full-day")
+            fails(
+                ITCH, str(sample), *CAPACITY, *mode, "--require-day", reason="full-day"
+            )
+        fails(
+            sys.executable,
+            str(ROOT / "scripts/reference.py"),
+            str(sample),
+            "--require-day",
+            reason="full-day",
+        )
     sample.write_bytes(frame(b"S", b"\n"))
     result = fails(ITCH, str(sample), *CAPACITY, reason="malformed")
     assert result.stdout == ""
@@ -146,7 +218,9 @@ def match_determinism(work: Path) -> None:
     # Verify replay determinism with resting state, surviving quantities, and
     # owner rejection. The example's empty digest cannot catch lost state.
     live = work / "live.txt"
-    live.write_text("LIMIT 1 2 S 100 10\nLIMIT 2 3 S 100 20\nCANCEL 1 3\nIOC 3 3 B 100 7\n")
+    live.write_text(
+        "LIMIT 1 2 S 100 10\nLIMIT 2 3 S 100 20\nCANCEL 1 3\nIOC 3 3 B 100 7\n"
+    )
     first = run(MATCH, str(live)).stdout
     assert first.splitlines()[2:5] == ["cancel,1,1", "trade,1,3,100,7", "order,3,0,7,0"]
     assert first.splitlines()[-1].startswith("final,2,1,")
@@ -166,7 +240,9 @@ def malformed_commands(work: Path) -> None:
         ("#" + "x" * 256, "command line exceeds 256 bytes"),
         ("LIMIT 4 3 B 12 1\0", "invalid numeric field"),
     ):
-        log.write_text(f"# initial command\nLIMIT 1 2 S 12 7\n{body}\nMARKET 3 3 B 0 7\n")
+        log.write_text(
+            f"# initial command\nLIMIT 1 2 S 12 7\n{body}\nMARKET 3 3 B 0 7\n"
+        )
         result = fails(MATCH, str(log), reason=f"line 3 {reason}")
         assert result.stdout == "order,1,1,0,7\n", result
     log.write_bytes(b"#" + b"x" * 255 + b"\nLIMIT 1 2 B 12 7")
@@ -176,7 +252,10 @@ def malformed_commands(work: Path) -> None:
 def output_failures(work: Path) -> None:
     sample = synthetic(work)
     for command, reason in (
-        ((MATCH, str(ROOT / "examples/orders.log.txt")), "failed to write matching output"),
+        (
+            (MATCH, str(ROOT / "examples/orders.log.txt")),
+            "failed to write matching output",
+        ),
         ((ITCH, str(sample), *CAPACITY), "failed to write checkpoint"),
         ((ITCH, str(sample), *CAPACITY, "--threaded"), "failed to write checkpoint"),
     ):
@@ -184,8 +263,14 @@ def output_failures(work: Path) -> None:
         os.close(reader)
         with os.fdopen(writer, "wb") as output:
             # Inherit Python's ignored SIGPIPE so the CLI has to report the failed write.
-            result = subprocess.run(command, stdout=output, stderr=subprocess.PIPE, text=True,
-                                    restore_signals=False, timeout=20)
+            result = subprocess.run(
+                command,
+                stdout=output,
+                stderr=subprocess.PIPE,
+                text=True,
+                restore_signals=False,
+                timeout=20,
+            )
         assert result.returncode == 1 and reason in result.stderr, result
 
 
@@ -197,7 +282,9 @@ def download_integrity(work: Path) -> None:
     fake_bin = work / "bin"
     fake_bin.mkdir()
     curl = fake_bin / "curl"
-    curl.write_text('#!/usr/bin/env bash\nprintf "bad download" > "${!#}"\ntouch curl-called\n')
+    curl.write_text(
+        '#!/usr/bin/env bash\nprintf "bad download" > "${!#}"\ntouch curl-called\n'
+    )
     curl.chmod(0o755)
     env = {**os.environ, "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}"}
     command = ("bash", str(download))

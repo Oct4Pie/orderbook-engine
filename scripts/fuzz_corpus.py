@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Write reproducible payload and framed seeds for libFuzzer."""
 
 import argparse
 import io
@@ -25,7 +24,7 @@ def main() -> None:
         tag = chr(data[offset + 2])
         if tag not in seen:
             (args.directory / f"{tag}-frame").write_bytes(data[offset:end])
-            (args.directory / f"{tag}-payload").write_bytes(data[offset + 2:end])
+            (args.directory / f"{tag}-payload").write_bytes(data[offset + 2 : end])
             seen.add(tag)
         offset = end
 
