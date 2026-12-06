@@ -72,7 +72,7 @@ CTest counts each parameterized layout separately. The Linux run used Ubuntu 24.
 | Benchmark-enabled runner total | | | **40 macOS / 39 Ubuntu** |
 
 - The macOS Release, ASan/UBSan and ThreadSanitizer runs each passed **38** tests. Release with benchmarks enabled passed **40** on macOS and **39** on Ubuntu. macOS additionally tests an injected failure on the second worker launch. The fresh-clone demo and suite passed from a temporary clone with no custom environment variables.
-- LLVM reported **95.68% line** and **87.71% branch** coverage for mapped project C++ in `src/` and `include/ob/`. The merged report warned about **10** functions with mismatched records across binaries.
+- LLVM reported **95.80% line** and **88.33% branch** coverage for mapped project C++ in `src/` and `include/ob/`. The merged report warned about **10** functions with mismatched records across binaries.
 - The counting allocator recorded **zero** calls to global `operator new` in the warmed parser, ring, book and matching loops for each layout.
 - Homebrew Clang 23.1.7 libFuzzer with ASan and UBSan completed **1,000,000** executions with seed 7331 and a 2,048-byte size limit, without a crash.
 - Ruff, mypy, ShellCheck and actionlint passed locally.
