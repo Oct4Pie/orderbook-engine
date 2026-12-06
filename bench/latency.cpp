@@ -69,18 +69,8 @@ void queue_hop(std::string_view layout, int producer_cpu, int consumer_cpu) {
     std::vector<std::int64_t> samples;
     samples.reserve(count);
     alignas(128) std::atomic<std::size_t> acknowledged{0};
-    std::string_view producer_status, consumer_status;
-    std::jthread consumer([&] {
-        consumer_status = affinity(consumer_cpu);
-        for (std::size_t i = 0; i < count + warmup; ++i) {
-            Stamp stamp{};
-            while (!queue.pop(stamp)) std::atomic_signal_fence(std::memory_order_acq_rel);
-            const auto stop = Clock::now();
-            if (stamp.event.id != i) std::abort();
-            if (i >= warmup) samples.push_back(std::chrono::duration_cast<Duration>(stop - stamp.start).count());
-            acknowledged.store(i + 1, std::memory_order_release);
-        }
-    });
+    std::string_view producer_status;
+    // Run the consumer here so a failed thread launch cannot leave a peer waiting.
     std::jthread producer([&] {
         producer_status = affinity(producer_cpu);
         for (std::size_t i = 0; i < count + warmup; ++i) {
@@ -90,8 +80,16 @@ void queue_hop(std::string_view layout, int producer_cpu, int consumer_cpu) {
             if (!queue.push({Event{.id = i}, Clock::now()})) std::abort();
         }
     });
+    const auto consumer_status = affinity(consumer_cpu);
+    for (std::size_t i = 0; i < count + warmup; ++i) {
+        Stamp stamp{};
+        while (!queue.pop(stamp)) std::atomic_signal_fence(std::memory_order_acq_rel);
+        const auto stop = Clock::now();
+        if (stamp.event.id != i) std::abort();
+        if (i >= warmup) samples.push_back(std::chrono::duration_cast<Duration>(stop - stamp.start).count());
+        acknowledged.store(i + 1, std::memory_order_release);
+    }
     producer.join();
-    consumer.join();
     std::cerr << "queue " << layout << " producer_affinity=" << producer_status
               << " consumer_affinity=" << consumer_status << '\n';
     percentiles("queue_hop", layout, 0, samples);
