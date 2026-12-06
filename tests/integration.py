@@ -14,9 +14,10 @@ def run(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(args, check=True, capture_output=True, text=True, timeout=20)
 
 
-def fails(*args: str, reason: str) -> None:
+def fails(*args: str, reason: str) -> subprocess.CompletedProcess[str]:
     result = subprocess.run(args, check=False, capture_output=True, text=True, timeout=20)
     assert result.returncode == 1 and reason in result.stderr, (args, result)
+    return result
 
 
 def main() -> None:
@@ -46,7 +47,8 @@ def main() -> None:
         fails(ITCH, str(corrupt), reason="after End of Messages")
         corrupt.write_bytes(compressed.read_bytes()[:-6])
         fails(ITCH, str(corrupt), reason="unexpected end of file")
-        fails(ITCH, str(sample), "--ticker", "NOPE", reason="ticker was not")
+        result = fails(ITCH, str(sample), "--ticker", "NOPE", reason="ticker was not")
+        assert not any(line.startswith("F,") for line in result.stdout.splitlines()), result
         log = ROOT / "examples/orders.log.txt"
         expected_match = (
             "order,1,1,0,80\norder,2,1,0,75\norder,3,2,0,200\n"

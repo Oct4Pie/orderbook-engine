@@ -166,10 +166,10 @@ public:
         if (options_.require_day && (!start_seen_ || !end_seen_)) {
             throw std::runtime_error("capture lacks full-day O/C boundaries");
         }
+        if (options_.ticker && !strategy_) throw std::runtime_error("ticker was not in the directory");
         print('F', count);
         std::cerr << "frames=" << count << " peak_orders=" << peak_orders_
                   << " peak_levels=" << peak_levels_ << '\n';
-        if (options_.ticker && !strategy_) throw std::runtime_error("ticker was not in the directory");
         if (strategy_) {
             const auto& result = strategy_->result();
             std::cerr << std::fixed << std::setprecision(4)
