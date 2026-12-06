@@ -145,10 +145,14 @@ def malformed_commands(work: Path) -> None:
         ("LIMIT 1 2 X 12 7", "invalid side"),
         ("STOP 1 2 B 12 7", "invalid order type"),
         ("CANCEL 1 2 extra", "unexpected trailing field"),
+        ("#" + "x" * 256, "command line exceeds 256 bytes"),
+        ("LIMIT 4 3 B 12 1\0", "invalid numeric field"),
     ):
         log.write_text(f"# initial command\nLIMIT 1 2 S 12 7\n{body}\nMARKET 3 3 B 0 7\n")
         result = fails(MATCH, str(log), reason=f"line 3 {reason}")
         assert result.stdout == "order,1,1,0,7\n", result
+    log.write_bytes(b"#" + b"x" * 255 + b"\nLIMIT 1 2 B 12 7")
+    assert run(MATCH, str(log)).stdout.startswith("order,1,1,0,7\n")
 
 
 def main() -> None:

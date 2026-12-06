@@ -1,6 +1,7 @@
 #include "ob/match.hpp"
 #include "ob/snapshot.hpp"
 
+#include <array>
 #include <charconv>
 #include <fstream>
 #include <iostream>
@@ -45,9 +46,12 @@ int main(int argc, char** argv) {
         std::ifstream input(argv[1]);
         if (!input) throw std::runtime_error("cannot open command log");
         Matcher matcher(Layout::tree);
-        for (std::string line; std::getline(input, line);) {
+        // All command fields at their maximum width fit well below this limit.
+        std::array<char, 257> line{};
+        while (input.getline(line.data(), static_cast<std::streamsize>(line.size()))) {
             ++line_number;
-            std::istringstream fields(line);
+            const auto length = static_cast<std::size_t>(input.gcount() - (input.eof() ? 0 : 1));
+            std::istringstream fields(std::string(line.data(), length));
             std::string action;
             if (!(fields >> action) || action.starts_with('#')) continue;
             const auto id = field<std::uint64_t>(fields);
@@ -71,7 +75,11 @@ int main(int argc, char** argv) {
             std::cout << "order," << id << ',' << static_cast<int>(result.outcome)
                       << ',' << result.filled << ',' << result.remaining << '\n';
         }
-        if (!input.eof()) throw std::runtime_error("failed to read command log");
+        if (input.bad()) throw std::runtime_error("failed to read command log");
+        if (!input.eof()) {
+            ++line_number;
+            throw std::runtime_error("command line exceeds 256 bytes");
+        }
         const auto final = snapshot(matcher.book());
         std::cout << "final," << final.orders << ',' << final.levels << ',' << std::hex << final.hash << '\n';
     } catch (const std::exception& error) {
