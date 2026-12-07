@@ -12,20 +12,24 @@ namespace {
 thread_local std::size_t allocations{};
 thread_local bool track{};
 
-void *allocate(std::size_t size, std::size_t alignment = 0) {
+void *try_allocate(std::size_t size, std::size_t alignment = 0) noexcept {
   if (track)
     ++allocations;
   void *result = nullptr;
   size = size ? size : 1;
   if (alignment) {
     if (posix_memalign(&result, alignment, size) != 0)
-      throw std::bad_alloc();
+      return nullptr;
   } else {
     result = std::malloc(size);
   }
-  if (!result)
-    throw std::bad_alloc();
   return result;
+}
+
+void *allocate(std::size_t size, std::size_t alignment = 0) {
+  if (auto *result = try_allocate(size, alignment))
+    return result;
+  throw std::bad_alloc();
 }
 
 } // namespace
@@ -37,6 +41,20 @@ void *operator new(std::size_t size, std::align_val_t align) {
 }
 void *operator new[](std::size_t size, std::align_val_t align) {
   return allocate(size, static_cast<std::size_t>(align));
+}
+void *operator new(std::size_t size, const std::nothrow_t &) noexcept {
+  return try_allocate(size);
+}
+void *operator new[](std::size_t size, const std::nothrow_t &) noexcept {
+  return try_allocate(size);
+}
+void *operator new(std::size_t size, std::align_val_t align,
+                   const std::nothrow_t &) noexcept {
+  return try_allocate(size, static_cast<std::size_t>(align));
+}
+void *operator new[](std::size_t size, std::align_val_t align,
+                     const std::nothrow_t &) noexcept {
+  return try_allocate(size, static_cast<std::size_t>(align));
 }
 void operator delete(void *ptr) noexcept { std::free(ptr); }
 void operator delete[](void *ptr) noexcept { std::free(ptr); }
@@ -50,6 +68,20 @@ void operator delete(void *ptr, std::size_t, std::align_val_t) noexcept {
 void operator delete[](void *ptr, std::size_t, std::align_val_t) noexcept {
   std::free(ptr);
 }
+void operator delete(void *ptr, const std::nothrow_t &) noexcept {
+  std::free(ptr);
+}
+void operator delete[](void *ptr, const std::nothrow_t &) noexcept {
+  std::free(ptr);
+}
+void operator delete(void *ptr, std::align_val_t,
+                     const std::nothrow_t &) noexcept {
+  std::free(ptr);
+}
+void operator delete[](void *ptr, std::align_val_t,
+                       const std::nothrow_t &) noexcept {
+  std::free(ptr);
+}
 
 TEST(Allocation, ParserRingBooksAndMatching) {
   using namespace ob;
@@ -57,10 +89,12 @@ TEST(Allocation, ParserRingBooksAndMatching) {
   track = true;
   auto *ordinary = ::operator new(16);
   auto *aligned = ::operator new[](128, std::align_val_t{128});
+  auto *nothrow = ::operator new(16, std::nothrow);
   track = false;
   ::operator delete(ordinary);
   ::operator delete[](aligned, std::align_val_t{128});
-  ASSERT_EQ(allocations, 2U);
+  ::operator delete(nothrow);
+  ASSERT_EQ(allocations, 3U);
 
   for (const auto layout : {Layout::array, Layout::tree}) {
     Book book(layout, {128, 128, 1, 128});

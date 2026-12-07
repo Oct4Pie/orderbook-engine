@@ -265,6 +265,7 @@ def output_failures(work: Path) -> None:
             # Inherit Python's ignored SIGPIPE so the CLI has to report the failed write.
             result = subprocess.run(
                 command,
+                check=False,
                 stdout=output,
                 stderr=subprocess.PIPE,
                 text=True,
@@ -289,12 +290,12 @@ def download_integrity(work: Path) -> None:
     env = {**os.environ, "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}"}
     command = ("bash", str(download))
     sample = work / "data" / "12302019.NASDAQ_ITCH50.gz"
-    result = subprocess.run(command, env=env, capture_output=True, timeout=20)
+    result = subprocess.run(command, check=False, env=env, capture_output=True, timeout=20)
     assert result.returncode == 1 and (work / "curl-called").exists(), result
     assert not sample.exists() and not sample.with_suffix(".gz.part").exists()
     (work / "curl-called").unlink()
     sample.write_bytes(b"corrupt cached sample")
-    result = subprocess.run(command, env=env, capture_output=True, timeout=20)
+    result = subprocess.run(command, check=False, env=env, capture_output=True, timeout=20)
     assert result.returncode == 1 and not (work / "curl-called").exists(), result
     assert sample.read_bytes() == b"corrupt cached sample"
 

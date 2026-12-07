@@ -5,6 +5,7 @@ import sys
 benchmark, interposer = sys.argv[1:]
 result = subprocess.run(
     [benchmark],
+    check=False,
     env={**os.environ, "DYLD_INSERT_LIBRARIES": interposer, "LC_ALL": "C"},
     capture_output=True,
     text=True,
